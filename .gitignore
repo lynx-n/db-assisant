@@ -1,0 +1,25 @@
+node_modules/
+dist/
+coverage/
+.idea/
+.DS_Store
+*.log
+*.local
+*.tsbuildinfo
+
+# go build caches (workspace-local)
+.gocache/
+.gomodcache/
+.gopath/
+
+
+# local runtime configuration; only example templates are tracked
+cmd/*/config*.yml
+!cmd/*/config.example.yml
+internal/auth-service/config.yml
+
+# local build artifacts and package stores
+/instance-service
+/change-service
+/query-service
+.pnpm-store/

@@ -1,0 +1,29 @@
+server:
+  name: auth-service
+  port: 8084
+  mode: debug
+
+database:
+  driver: "mysql"
+  host: "127.0.0.1"
+  port: 3306
+  username: "root"
+  password: "<CHANGE_ME>"
+  schemaName: "t_db_iam"
+  maxIdleCon: 10
+  maxOpenCon: 50
+  tablePrefix: "t_db_"
+  logLevel: "error"
+
+upload:
+  dir: ./uploads
+  max_size: 10485760  # 10MB
+  allowed_types:
+    - .sql
+    - .txt
+
+jwt:
+  secret: "<CHANGE_ME>"
+  token_expire_hours: 24        # 访问令牌24小时后过期
+  issuer: "DBAssistant"   # 签发者
+  refresh_token_expire_hours: 720  # 刷新令牌30天后过期

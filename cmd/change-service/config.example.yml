@@ -1,0 +1,23 @@
+server:
+  name: change-service
+  port: 8083
+  mode: debug
+
+database:
+  driver: "mysql"
+  host: "127.0.0.1"
+  port: 3306
+  username: "root"
+  password: "<CHANGE_ME>"
+  schemaName: "db_assistant"
+  maxIdleCon: 10
+  maxOpenCon: 50
+  tablePrefix: "t_db_"
+  logLevel: "error"
+
+upload:
+  dir: ./uploads
+  max_size: 10485760  # 10MB
+  allowed_types:
+    - .sql
+    - .txt

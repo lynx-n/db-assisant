@@ -1,0 +1,6 @@
+# Development Configuration for Ticket Service
+server:
+  port: 8081 # Example port, adjust as needed
+
+database:
+  # Add your development database connection details here
