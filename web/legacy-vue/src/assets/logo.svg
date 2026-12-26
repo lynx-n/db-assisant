@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- 外圈渐变背景 -->
+  <defs>
+    <linearGradient id="grad1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#1890FF;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#096DD9;stop-opacity:1" />
+    </linearGradient>
+  </defs>
+  
+  <!-- 圆角矩形背景 -->
+  <rect width="32" height="32" rx="8" fill="url(#grad1)"/>
+  
+  <!-- 数据库图标 -->
+  <g transform="translate(6, 6)" fill="white">
+    <!-- 顶部椭圆 -->
+    <path d="M10 2C15.52 2 20 3.79 20 6C20 8.21 15.52 10 10 10C4.48 10 0 8.21 0 6C0 3.79 4.48 2 10 2Z" />
+    
+    <!-- 中间连接线 -->
+    <path fill-opacity="0.7" d="M19.2 8.42V14.5C19.2 16.43 15.06 18 10 18C4.94 18 0.8 16.43 0.8 14.5V8.42C2.21 9.77 5.85 10.74 10 10.74C14.15 10.74 17.79 9.77 19.2 8.42Z" />
+    
+    <!-- 底部椭圆 -->
+    <path fill-opacity="0.5" d="M10 18.5C15.52 18.5 20 16.71 20 14.5M0 14.5C0 16.71 4.48 18.5 10 18.5" stroke="white" stroke-width="1.5"/>
+  </g>
+</svg>
