@@ -1,0 +1,21 @@
+CREATE TABLE IF NOT EXISTS t_db_instance_operation (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  operation_id VARCHAR(64) NOT NULL,
+  instance_id VARCHAR(64) NOT NULL,
+  project_id BIGINT NOT NULL DEFAULT 0,
+  operation_type VARCHAR(32) NOT NULL,
+  status VARCHAR(16) NOT NULL,
+  params_json TEXT NULL,
+  async_request_id VARCHAR(128) NULL,
+  backup_id BIGINT NULL,
+  message VARCHAR(1024) NULL,
+  error VARCHAR(2048) NULL,
+  operator VARCHAR(128) NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  started_at DATETIME NULL,
+  finished_at DATETIME NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_operation_id (operation_id),
+  KEY idx_instance_created (instance_id, created_at),
+  KEY idx_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
