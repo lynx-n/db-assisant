@@ -1,7 +1,5 @@
 package provision
 
-import "context"
-
 // OperationType 是实例运维操作类型。前端只提交类型和参数，由 Provider 白名单执行。
 type OperationType string
 
@@ -37,10 +35,4 @@ type OperationResult struct {
 	AsyncRequestID string
 	BackupID       int64
 	Message        string
-}
-
-// InstanceOperator 是云厂商提供的实例运维能力。
-type InstanceOperator interface {
-	ExecuteOperation(ctx context.Context, cfg *ResolvedConfig, cloudInstanceID string, req OperationRequest) (*OperationResult, error)
-	WaitOperation(ctx context.Context, cfg *ResolvedConfig, asyncRequestID string) error
 }

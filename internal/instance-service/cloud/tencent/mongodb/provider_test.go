@@ -71,13 +71,13 @@ func TestMongoCreateAndDescribe(t *testing.T) {
 		Spec:       provision.Spec{MemoryMB: 4096, VolumeGB: 100, CPU: 2, EngineVersion: "6.0"},
 	}
 	instance := &model.Instance{InstanceID: "inst-1", InstanceName: "mongo", AdminPassword: "Pass@12345"}
-	provCtx := &provision.Context{TaskID: "task-1", Request: &model.CreateInstanceRequest{DBType: constant.DB_TYPE_MONGODB, InstanceName: "mongo"}, Instance: instance}
-	if err := provider.CreateStep().Validate(context.Background(), provCtx); err != nil {
+	state := &provision.RunState{TaskID: "task-1", Request: &model.CreateInstanceRequest{DBType: constant.DB_TYPE_MONGODB, InstanceName: "mongo"}, Instance: instance}
+	if err := provider.validateStep().Run(context.Background(), state); err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
-	provCtx.Config = cfg
-	provCtx.Store = &noopStore{}
-	if err := provider.CreateStep().Create(context.Background(), provCtx); err != nil {
+	state.Config = cfg
+	state.Store = &noopStore{}
+	if err := provider.createInstanceStep().Run(context.Background(), state); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 	if instance.CloudInstanceID != "cmgo-test" || instance.AdminAccount != defaultUser || instance.Port != defaultPort {
@@ -120,17 +120,17 @@ func TestMongoShardedCreatePayload(t *testing.T) {
 		Spec:       provision.Spec{MemoryMB: 4096, VolumeGB: 100, EngineVersion: "6.0"},
 	}
 	instance := &model.Instance{InstanceID: "inst-shard", InstanceName: "mongo-shard", AdminPassword: "Pass@12345"}
-	ctx := &provision.Context{
+	state := &provision.RunState{
 		TaskID:   "task-shard",
 		Request:  &model.CreateInstanceRequest{DBType: constant.DB_TYPE_MONGODB, InstanceName: "mongo-shard", Topology: model.Topology{Mode: constant.DEPLOYMENT_MODE_SHARD, Groups: map[string]model.NodeGroup{"shard": {Count: 2}, "replica": {Count: 3}, "mongos": {Count: 3}}}},
 		Instance: instance,
 	}
-	if err := provider.CreateStep().Validate(context.Background(), ctx); err != nil {
+	if err := provider.validateStep().Run(context.Background(), state); err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
-	ctx.Config = cfg
-	ctx.Store = &noopStore{}
-	if err := provider.CreateStep().Create(context.Background(), ctx); err != nil {
+	state.Config = cfg
+	state.Store = &noopStore{}
+	if err := provider.createInstanceStep().Run(context.Background(), state); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 	if instance.DeploymentMode != constant.DEPLOYMENT_MODE_SHARD {

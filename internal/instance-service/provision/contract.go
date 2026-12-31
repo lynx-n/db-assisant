@@ -107,28 +107,13 @@ const (
 	RemoteStatusIsolated    = "isolated"
 )
 
-// Context 在一条创建流水线内传递状态，避免 step 之间靠全局变量通信。
-type Context struct {
-	TaskID         string
-	Request        *model.CreateInstanceRequest
-	Instance       *model.Instance
-	Config         *ResolvedConfig
-	Remote         *RemoteInstance
-	Artifacts      map[string]any
-	Resolver       ConfigResolver
-	Provider       LegacyProvider
-	Store          InstanceStore
-	SystemAccounts SystemAccountProvisioner
-}
-
 // SystemAccountProvisioner 是数据库引擎对公共 InitSystemAccounts 步骤的实现。
 // 云厂商不感知具体数据库账号；新增数据库类型只实现该接口。
 type SystemAccountProvisioner interface {
 	InitSystemAccounts(ctx context.Context, instance *model.Instance) error
 }
 
-// StepCode 是公共创建流程中固定步骤的编码。
-// 任何云都必须按 CreateWorkflowCodes 的顺序走同一套步骤，不能增删或重排。
+// StepCode 是 Workflow 步骤的稳定编码。
 type StepCode string
 
 const (
@@ -183,25 +168,6 @@ func IsOptionalStep(code StepCode) bool {
 	}
 }
 
-// CreateStep 是一个云厂商完整的创建步骤实现。
-// 公共 Runner 按固定顺序调用这些方法，每个方法在任务里对应一个可见子步骤。
-// 云厂商通常嵌入 BaseCreateStep，只覆盖自己需要的方法。
-type CreateStep interface {
-	Validate(ctx context.Context, c *Context) error
-	ResolveConfig(ctx context.Context, c *Context) error
-	Precheck(ctx context.Context, c *Context) error
-	Create(ctx context.Context, c *Context) error
-	WaitReady(ctx context.Context, c *Context) error
-	InitAccount(ctx context.Context, c *Context) error
-	InitSystemAccounts(ctx context.Context, c *Context) error
-	InitWhitelist(ctx context.Context, c *Context) error
-	Persist(ctx context.Context, c *Context) error
-
-	// Rollback 在任意子步骤失败后调用，failedStep 告诉云厂商失败位置。
-	Rollback(ctx context.Context, c *Context, failedStep StepCode) error
-}
-
-// Provider 是云厂商适配器。新增一朵云 = 实现一个 Provider + 一个 CreateStep。
 type DatabaseTypeCapability struct {
 	DisplayName string `json:"displayName,omitempty"`
 	Default     bool   `json:"default,omitempty"`
@@ -234,22 +200,13 @@ type ProviderCapabilities struct {
 	ValidateOptions OptionValidator                       `json:"-"`
 }
 
-type LegacyProvider interface {
-	Name() string
-	DisplayName() string
-	Capabilities() ProviderCapabilities
-	CreateStep() CreateStep
-	DescribeInstance(ctx context.Context, cfg *ResolvedConfig, cloudInstanceID string) (*RemoteInstance, error)
-	DeleteInstance(ctx context.Context, cfg *ResolvedConfig, cloudInstanceID string) error
-}
-
 // ConfigResolver 负责把“云 + 规格”解析成 AK/SK、VPC、子网、安全组等底层配置。
 type ConfigResolver interface {
 	Resolve(ctx context.Context, req *model.CreateInstanceRequest) (*ResolvedConfig, error)
 	Options(ctx context.Context) ([]ProviderOption, error)
 }
 
-// InstanceStore 把实例草稿/结果落库，CreateStep 不直接依赖 repository。
+// InstanceStore 把实例草稿/结果落库，步骤不直接依赖 repository。
 type InstanceStore interface {
 	Create(ctx context.Context, instance *model.Instance) error
 	Update(ctx context.Context, instance *model.Instance) error
@@ -329,19 +286,7 @@ func NewRegistry() *Registry {
 	return &Registry{providers: make(map[string][]Provider)}
 }
 
-func (r *Registry) Register(candidate any) error {
-	if candidate == nil {
-		return ErrProviderNil
-	}
-	var p Provider
-	switch value := candidate.(type) {
-	case Provider:
-		p = value
-	case LegacyProvider:
-		p = AdaptLegacyProvider(value)
-	default:
-		return ErrProviderNil
-	}
+func (r *Registry) Register(p Provider) error {
 	if p == nil || p.Name() == "" {
 		return ErrProviderNil
 	}
@@ -362,7 +307,7 @@ func (r *Registry) Register(candidate any) error {
 	return nil
 }
 
-func (r *Registry) MustRegister(p any) {
+func (r *Registry) MustRegister(p Provider) {
 	if err := r.Register(p); err != nil {
 		panic(err)
 	}

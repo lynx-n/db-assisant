@@ -51,7 +51,10 @@ func (f *fakeSyncProvider) DisplayName() string { return "Fake Cloud" }
 func (f *fakeSyncProvider) Capabilities() provision.ProviderCapabilities {
 	return provision.ProviderCapabilities{DBTypes: map[string]provision.DatabaseTypeCapability{"MySQL": {}}}
 }
-func (f *fakeSyncProvider) CreateStep() provision.CreateStep { return nil }
+func (f *fakeSyncProvider) CreateWorkflow() provision.Workflow { return provision.Workflow{} }
+func (f *fakeSyncProvider) OperationWorkflow(provision.OperationType) (provision.Workflow, bool) {
+	return provision.Workflow{}, false
+}
 func (f *fakeSyncProvider) DescribeInstance(context.Context, *provision.ResolvedConfig, string) (*provision.RemoteInstance, error) {
 	return f.remote, nil
 }

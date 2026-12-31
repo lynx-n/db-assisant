@@ -148,11 +148,6 @@ func (s *instanceOperationService) run(instance *model.Instance, req provision.O
 	operation.StartedAt = &started
 	_ = s.repository.Update(operation)
 
-	operator, ok := provider.(provision.InstanceOperator)
-	if !ok {
-		s.failOperation(operation, fmt.Errorf("%w: %s", ErrOperationUnsupported, provider.Name()))
-		return
-	}
 	providerName := cloudconfig.NormalizeProvider(instance.CloudProvider)
 	cfg, err := s.resolver.Load(context.Background(), providerName)
 	if err != nil {
@@ -171,7 +166,6 @@ func (s *instanceOperationService) run(instance *model.Instance, req provision.O
 		Artifacts: map[string]any{},
 		Provider:  provider,
 		Store:     operationInstanceStore{repository: s.instances},
-		Operator:  operator,
 	}
 	if s.sync != nil {
 		state.SyncInstance = func(ctx context.Context, instanceID string) error {
@@ -257,11 +251,11 @@ func (s *instanceOperationService) validateOperation(instance *model.Instance, r
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrOperationUnsupported, providerName)
 	}
-	if _, ok := provider.(provision.InstanceOperator); !ok {
-		return fmt.Errorf("%w: %s", ErrOperationUnsupported, providerName)
-	}
 	if req.Type == "" {
 		return errors.New("操作类型不能为空")
+	}
+	if !supportsOperation(provider, req.Type) {
+		return fmt.Errorf("%w: %s", ErrOperationUnsupported, req.Type)
 	}
 	switch req.Type {
 	case provision.OperationRestart, provision.OperationScale, provision.OperationSwitchMasterSlave, provision.OperationResetRootPassword:

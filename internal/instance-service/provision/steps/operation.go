@@ -11,22 +11,30 @@ import (
 	"DBAssistant/internal/instance-service/provision"
 )
 
-// OperationWorkflow 是迁移期运维公共流程。
-// 云专属 ExecuteOperation 仍通过 InstanceOperator 抽象完成，后续替换为云 API step。
-func OperationWorkflow(operation provision.OperationType) provision.Workflow {
+type OperationStepFunc func(ctx context.Context, state *provision.RunState) error
+
+// OperationWorkflow 组装公共运维流程；云专属 Execute/Wait 由 Provider 注入。
+func OperationWorkflow(execute, wait OperationStepFunc) provision.Workflow {
 	return provision.Workflow{
 		Kind: provision.WorkflowKindOperation,
 		Steps: []provision.Step{
-			validateOperation(),
-			executeOperation(),
-			waitOperation(),
-			applyOperationResult(),
-			syncOperationInstance(),
+			ValidateOperation(),
+			{Code: provision.StepExecuteOperation, Title: provision.StepTitle(provision.StepExecuteOperation), Run: execute},
+			{Code: provision.StepWaitOperation, Title: provision.StepTitle(provision.StepWaitOperation), Optional: true,
+				Run: func(ctx context.Context, state *provision.RunState) error {
+					result, _ := state.Artifacts[provision.ArtifactOperationResult].(*provision.OperationResult)
+					if result == nil || result.AsyncRequestID == "" {
+						return provision.SkipStep("无异步任务需要等待")
+					}
+					return wait(ctx, state)
+				}},
+			ApplyOperationResult(),
+			SyncOperationInstance(),
 		},
 	}
 }
 
-func validateOperation() provision.Step {
+func ValidateOperation() provision.Step {
 	return provision.Step{
 		Code:  provision.StepValidateOperation,
 		Title: provision.StepTitle(provision.StepValidateOperation),
@@ -40,48 +48,12 @@ func validateOperation() provision.Step {
 			if state.Instance == nil || state.Config == nil {
 				return provision.ErrContextMissing
 			}
-			if state.Operator == nil {
-				return fmt.Errorf("云厂商未提供运维执行器")
-			}
 			return nil
 		},
 	}
 }
 
-func executeOperation() provision.Step {
-	return provision.Step{
-		Code:  provision.StepExecuteOperation,
-		Title: provision.StepTitle(provision.StepExecuteOperation),
-		Run: func(ctx context.Context, state *provision.RunState) error {
-			result, err := state.Operator.ExecuteOperation(ctx, state.Config, state.Instance.CloudInstanceID, *state.Operation)
-			if err != nil {
-				return err
-			}
-			if state.Artifacts == nil {
-				state.Artifacts = map[string]any{}
-			}
-			state.Artifacts[provision.ArtifactOperationResult] = result
-			return nil
-		},
-	}
-}
-
-func waitOperation() provision.Step {
-	return provision.Step{
-		Code:     provision.StepWaitOperation,
-		Title:    provision.StepTitle(provision.StepWaitOperation),
-		Optional: true,
-		Run: func(ctx context.Context, state *provision.RunState) error {
-			result, _ := state.Artifacts[provision.ArtifactOperationResult].(*provision.OperationResult)
-			if result == nil || result.AsyncRequestID == "" {
-				return provision.SkipStep("无异步任务需要等待")
-			}
-			return state.Operator.WaitOperation(ctx, state.Config, result.AsyncRequestID)
-		},
-	}
-}
-
-func applyOperationResult() provision.Step {
+func ApplyOperationResult() provision.Step {
 	return provision.Step{
 		Code:  provision.StepApplyResult,
 		Title: provision.StepTitle(provision.StepApplyResult),
@@ -126,7 +98,7 @@ func applyOperationResult() provision.Step {
 	}
 }
 
-func syncOperationInstance() provision.Step {
+func SyncOperationInstance() provision.Step {
 	return provision.Step{
 		Code:     provision.StepSyncInstance,
 		Title:    provision.StepTitle(provision.StepSyncInstance),

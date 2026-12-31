@@ -58,13 +58,23 @@ func TestOperationWorkflowScale(t *testing.T) {
 		Artifacts: map[string]any{},
 		Provider:  fakeProvider{},
 		Store:     store,
-		Operator:  operator,
 		SyncInstance: func(context.Context, string) error {
 			synced = true
 			return nil
 		},
 	}
-	if err := (&provision.Runner{Recorder: operationRecorder{}}).Run(context.Background(), OperationWorkflow(req.Type), state); err != nil {
+	workflow := OperationWorkflow(
+		func(context.Context, *provision.RunState) error {
+			operator.executed = true
+			state.Artifacts[provision.ArtifactOperationResult] = &provision.OperationResult{AsyncRequestID: operator.asyncID}
+			return nil
+		},
+		func(context.Context, *provision.RunState) error {
+			operator.waited = true
+			return nil
+		},
+	)
+	if err := (&provision.Runner{Recorder: operationRecorder{}}).Run(context.Background(), workflow, state); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if !operator.executed || !operator.waited || !store.updated || !synced {
@@ -88,9 +98,18 @@ func TestOperationWorkflowBackupSkipsWaitAndSync(t *testing.T) {
 		Artifacts: map[string]any{},
 		Provider:  fakeProvider{},
 		Store:     &operationStore{},
-		Operator:  operator,
 	}
-	if err := (&provision.Runner{Recorder: operationRecorder{}}).Run(context.Background(), OperationWorkflow(req.Type), state); err != nil {
+	workflow := OperationWorkflow(
+		func(context.Context, *provision.RunState) error {
+			state.Artifacts[provision.ArtifactOperationResult] = &provision.OperationResult{AsyncRequestID: operator.asyncID}
+			return nil
+		},
+		func(context.Context, *provision.RunState) error {
+			operator.waited = true
+			return nil
+		},
+	)
+	if err := (&provision.Runner{Recorder: operationRecorder{}}).Run(context.Background(), workflow, state); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if operator.waited {

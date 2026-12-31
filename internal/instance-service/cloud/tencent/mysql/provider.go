@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"DBAssistant/internal/instance-service/provision"
-	"DBAssistant/internal/instance-service/provision/steps"
 	"DBAssistant/pkg/constant"
 )
 
@@ -53,20 +52,6 @@ func (p *Provider) Capabilities() provision.ProviderCapabilities {
 			provision.OperationSecurityGroups:    {DisplayName: "调整安全组", Async: true},
 		},
 	}
-}
-
-// CreateStep 返回腾讯云对公共 CreateStep 接口的实现。
-// 步骤顺序由公共 Runner 固定，Provider 不能增删或重排。
-// OperationWorkflow 返回该云/数据库支持的公共运维流程。
-func (p *Provider) OperationWorkflow(op provision.OperationType) (provision.Workflow, bool) {
-	if _, ok := p.Capabilities().Operations[op]; !ok {
-		return provision.Workflow{}, false
-	}
-	return steps.OperationWorkflow(op), true
-}
-
-func (p *Provider) CreateStep() provision.CreateStep {
-	return &createStep{provider: p}
 }
 
 func (p *Provider) client(cfg *provision.ResolvedConfig) *tencent.Client {

@@ -11,13 +11,14 @@ import (
 	cloudconfig "DBAssistant/internal/instance-service/config"
 	model "DBAssistant/internal/instance-service/models"
 	"DBAssistant/internal/instance-service/provision"
+	"DBAssistant/internal/instance-service/provision/steps"
 	"DBAssistant/internal/instance-service/repository"
 	"DBAssistant/pkg/constant"
 	"DBAssistant/pkg/middlerware/db"
 	"DBAssistant/pkg/utils"
 )
 
-// TestProvisionFlowWithFakeProvider 用真实配置管理 + 真实 MySQL，跑完整的 CreateStep 流水线。
+// TestProvisionFlowWithFakeProvider 用真实配置管理 + 真实 MySQL，跑完整的创建工作流。
 // 不调用腾讯云创建接口，避免产生费用；腾讯云的创建参数由 live_probe_test.go 的 DryRun 覆盖。
 func TestProvisionFlowWithFakeProvider(t *testing.T) {
 	cfg, err := utils.LoadConfig("../../../cmd/instance-service/config-dev.yml")
@@ -77,14 +78,14 @@ func TestProvisionFlowWithFakeProvider(t *testing.T) {
 	if final == nil || final.Status != model.ProvisionStatusSucceeded {
 		t.Fatalf("task not succeeded: %+v", final)
 	}
-	if len(final.Steps) != len(provision.CreateWorkflowCodes) {
-		t.Fatalf("expected %d steps, got %d", len(provision.CreateWorkflowCodes), len(final.Steps))
+	if len(final.Steps) != len(expectedCreateStepCodes) {
+		t.Fatalf("expected %d steps, got %d", len(expectedCreateStepCodes), len(final.Steps))
 	}
 	for i, step := range final.Steps {
-		if step.Name != string(provision.CreateWorkflowCodes[i]) {
-			t.Fatalf("step %d expected %s, got %s", i+1, provision.CreateWorkflowCodes[i], step.Name)
+		if step.Name != string(expectedCreateStepCodes[i]) {
+			t.Fatalf("step %d expected %s, got %s", i+1, expectedCreateStepCodes[i], step.Name)
 		}
-		if provision.IsOptionalStep(provision.CreateWorkflowCodes[i]) {
+		if provision.IsOptionalStep(expectedCreateStepCodes[i]) {
 			if step.Status != model.StepStatusSkipped || step.Reason == "" {
 				t.Fatalf("optional step %s should be skipped with reason, got status=%s reason=%q", step.Name, step.Status, step.Reason)
 			}
@@ -212,8 +213,30 @@ func (p *fakeProvider) Capabilities() provision.ProviderCapabilities {
 	return provision.ProviderCapabilities{DBTypes: map[string]provision.DatabaseTypeCapability{constant.DB_TYPE_MYSQL: {}}}
 }
 
-func (p *fakeProvider) CreateStep() provision.CreateStep {
-	return &fakeCreateStep{}
+func (p *fakeProvider) CreateWorkflow() provision.Workflow {
+	return provision.Workflow{Kind: provision.WorkflowKindCreate, Steps: []provision.Step{
+		steps.Validate(),
+		steps.ResolveConfig(),
+		steps.Precheck(),
+		{Code: provision.StepCreateInstance, Title: provision.StepTitle(provision.StepCreateInstance),
+			Run: func(ctx context.Context, state *provision.RunState) error {
+				state.Instance.CloudInstanceID = "cdb-fake-" + state.TaskID
+				state.Instance.UpdatedTime = time.Now()
+				if err := state.Store.Update(ctx, state.Instance); err != nil {
+					return fmt.Errorf("update instance: %w", err)
+				}
+				state.Remote = &provision.RemoteInstance{CloudInstanceID: state.Instance.CloudInstanceID, Status: "creating"}
+				return nil
+			}},
+		steps.WaitReady(),
+		steps.InitAccount(),
+		steps.InitWhitelist(),
+		steps.InitSystemAccounts(),
+		steps.Persist(),
+	}}
+}
+func (p *fakeProvider) OperationWorkflow(provision.OperationType) (provision.Workflow, bool) {
+	return provision.Workflow{}, false
 }
 
 func (p *fakeProvider) DescribeInstance(_ context.Context, cfg *provision.ResolvedConfig, cloudInstanceID string) (*provision.RemoteInstance, error) {
@@ -244,16 +267,14 @@ func (p *fakeProvider) DeleteInstance(_ context.Context, _ *provision.ResolvedCo
 	return nil
 }
 
-type fakeCreateStep struct {
-	provision.BaseCreateStep
-}
-
-func (s *fakeCreateStep) Create(ctx context.Context, c *provision.Context) error {
-	c.Instance.CloudInstanceID = "cdb-fake-" + c.TaskID
-	c.Instance.UpdatedTime = time.Now()
-	if err := c.Store.Update(ctx, c.Instance); err != nil {
-		return fmt.Errorf("update instance: %w", err)
-	}
-	c.Remote = &provision.RemoteInstance{CloudInstanceID: c.Instance.CloudInstanceID, Status: "creating"}
-	return nil
+var expectedCreateStepCodes = []provision.StepCode{
+	provision.StepValidate,
+	provision.StepResolveConfig,
+	provision.StepPrecheck,
+	provision.StepCreateInstance,
+	provision.StepWaitReady,
+	provision.StepInitAccount,
+	provision.StepInitWhitelist,
+	provision.StepInitSystemAccounts,
+	provision.StepPersistInstance,
 }

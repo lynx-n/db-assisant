@@ -175,7 +175,7 @@ func TestLiveCreateDryRun(t *testing.T) {
 	client := tencent.NewClient(secretID, secretKey, region, cdbService, "")
 
 	// 直接复用生产代码的 payload 构造，确保 DryRun 校验的就是真实创建参数。
-	payload, err := buildCreatePayload(&provision.Context{
+	payload, err := buildCreatePayloadFromState(&provision.RunState{
 		TaskID: "dryrun-" + time.Now().Format("20060102150405"),
 		Request: &model.CreateInstanceRequest{
 			InstanceName: "dbassistant-dryrun",
@@ -201,7 +201,7 @@ func TestLiveCreateDryRun(t *testing.T) {
 		},
 	})
 	if err != nil {
-		t.Fatalf("buildCreatePayload: %v", err)
+		t.Fatalf("buildCreatePayloadFromState: %v", err)
 	}
 	payload["DryRun"] = true
 

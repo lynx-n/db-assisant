@@ -13,7 +13,6 @@ import (
 	cdb "DBAssistant/internal/instance-service/cloud/tencent"
 	model "DBAssistant/internal/instance-service/models"
 	"DBAssistant/internal/instance-service/provision"
-	"DBAssistant/internal/instance-service/provision/steps"
 	"DBAssistant/pkg/constant"
 )
 
@@ -77,17 +76,6 @@ func (p *Provider) Capabilities() provision.ProviderCapabilities {
 		},
 	}
 }
-
-// CreateWorkflow 把旧的 CreateStep 实现适配为声明式 Workflow，迁移期使用。
-// OperationWorkflow 返回该云/数据库支持的公共运维流程。
-func (p *Provider) OperationWorkflow(op provision.OperationType) (provision.Workflow, bool) {
-	if _, ok := p.Capabilities().Operations[op]; !ok {
-		return provision.Workflow{}, false
-	}
-	return steps.OperationWorkflow(op), true
-}
-
-func (p *Provider) CreateStep() provision.CreateStep { return &createStep{provider: p} }
 
 func (p *Provider) client(cfg *provision.ResolvedConfig) *cdb.Client {
 	if p.clientFactory != nil {
@@ -153,162 +141,6 @@ func (p *Provider) DeleteInstance(ctx context.Context, cfg *provision.ResolvedCo
 		return fmt.Errorf("隔离 MongoDB 实例失败: %w", err)
 	}
 	// 与 CDB 行为保持一致：隔离进入回收站，由云侧保留策略最终删除。
-	return nil
-}
-
-type createStep struct {
-	provision.BaseCreateStep
-	provider *Provider
-}
-
-func (s *createStep) Validate(ctx context.Context, c *provision.Context) error {
-	if c.Request == nil {
-		return provision.ErrContextMissing
-	}
-	mode, err := normalizeDeploymentMode(c.Request.Topology.Mode)
-	if err != nil {
-		return err
-	}
-	topology, err := normalizeMongoTopology(c.Request.Topology, mode)
-	if err != nil {
-		return err
-	}
-	c.Request.Topology = topology
-	mode = topology.Mode
-	generated := false
-	if c.Request != nil && c.Request.AdminPassword == "" {
-		password, err := generateMongoPassword(20)
-		if err != nil {
-			return err
-		}
-		c.Request.AdminPassword = password
-		generated = true
-	}
-	if err := s.BaseCreateStep.Validate(ctx, c); err != nil {
-		return err
-	}
-	if generated {
-		c.Instance.AdminPassword = c.Request.AdminPassword
-	}
-	c.Instance.AdminAccount = defaultUser
-	c.Instance.Port = defaultPort
-	c.Instance.DBType = constant.DB_TYPE_MONGODB
-	c.Instance.Topology = c.Request.Topology
-	c.Instance.DeploymentMode = mode
-	if c.Request.Port == 0 {
-		c.Request.Port = defaultPort
-	}
-	if strings.TrimSpace(c.Request.EngineVersion) == "" {
-		c.Request.EngineVersion = "MONGO_60_WT"
-	}
-	return nil
-}
-
-func (s *createStep) InitWhitelist(ctx context.Context, c *provision.Context) error {
-	if c == nil || c.Config == nil {
-		return provision.ErrContextMissing
-	}
-	if len(c.Config.Network.WhitelistCIDRs) == 0 {
-		return provision.SkipStep(provision.SkipReasonNoSecurityGroup)
-	}
-	port := c.Config.Port
-	if port <= 0 {
-		port = defaultPort
-	}
-	client := cdb.NewClient(c.Config.Credential.SecretID, c.Config.Credential.SecretKey, c.Config.Credential.Region, "vpc", "vpc.tencentcloudapi.com")
-	return cdb.EnsureSecurityGroupWhitelist(ctx, client, c.Config.Network.SecurityGroupID, port, c.Config.Network.WhitelistCIDRs, "DBAssistant MongoDB provisioning whitelist")
-}
-
-func (s *createStep) Create(ctx context.Context, c *provision.Context) error {
-	if c.Config == nil || c.Instance == nil {
-		return provision.ErrContextMissing
-	}
-	memoryGB := (c.Config.Spec.MemoryMB + 1023) / 1024
-	if memoryGB <= 0 || c.Config.Spec.VolumeGB <= 0 {
-		return fmt.Errorf("MongoDB 创建需要内存和磁盘规格")
-	}
-	if strings.TrimSpace(c.Config.Network.SecurityGroupID) == "" {
-		return fmt.Errorf("腾讯云 MongoDB 创建必须配置安全组")
-	}
-	topology := c.Instance.Topology
-	mode := topology.Mode
-	if mode == "" {
-		mode = constant.DEPLOYMENT_MODE_REPLSET
-	}
-	replicateSetNum := 1
-	if mode == constant.DEPLOYMENT_MODE_SHARD {
-		replicateSetNum = topology.Count("shard")
-	}
-	nodeNum := topology.Count("replica")
-	if nodeNum <= 0 {
-		nodeNum = defaultNodes
-	}
-	volumeGB := c.Config.Spec.VolumeGB
-	if c.Request != nil && c.Request.StorageGB > 0 {
-		volumeGB = c.Request.StorageGB
-	}
-	options := c.Request.Options
-	if len(options) == 0 {
-		options = topology.Options
-	}
-	payload := map[string]any{
-		"Memory":          memoryGB,
-		"Volume":          volumeGB,
-		"ReplicateSetNum": replicateSetNum,
-		"NodeNum":         nodeNum,
-		"MongoVersion":    mongoVersion(mongoEngineVersion(c)),
-		"MachineCode":     optionString(options, "machineCode", defaultMachine),
-		"GoodsNum":        1,
-		"ClusterType":     mode,
-		"Zone":            c.Config.Network.Zone,
-		"InstanceName":    c.Instance.InstanceName,
-		"Password":        c.Instance.AdminPassword,
-	}
-	if mode == constant.DEPLOYMENT_MODE_SHARD {
-		payload["MongosNum"] = topology.Count("mongos")
-		payload["MongosCpu"] = optionInt(options, "mongosCpu", 2)
-		payload["MongosMemory"] = optionInt(options, "mongosMemory", 4)
-		payload["ConfigServerCpu"] = optionInt(options, "configServerCpu", 1)
-		payload["ConfigServerMemory"] = optionInt(options, "configServerMemory", 2)
-		payload["ConfigServerVolume"] = optionInt(options, "configServerVolume", 20)
-	}
-	if c.Config.Network.VpcID != "" {
-		payload["VpcId"] = c.Config.Network.VpcID
-		payload["SubnetId"] = c.Config.Network.SubnetID
-	}
-	if c.Config.Network.SecurityGroupID != "" {
-		payload["SecurityGroup"] = []string{c.Config.Network.SecurityGroupID}
-	}
-	if c.Config.Spec.CPU > 0 {
-		payload["CpuCore"] = c.Config.Spec.CPU
-	}
-	action := "CreateDBInstanceHour"
-	if c.Instance.ChargeType == model.InstanceChargeTypePrepaid {
-		action = "CreateDBInstance"
-		months := 1
-		if c.Request != nil && c.Request.PeriodMonths > 0 {
-			months = c.Request.PeriodMonths
-		}
-		payload["Period"] = months
-	}
-	raw, err := s.provider.client(c.Config).Call(ctx, action, apiVersion, payload)
-	if err != nil {
-		return err
-	}
-	var resp struct {
-		InstanceIDs []string `json:"InstanceIds"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return fmt.Errorf("解析 MongoDB 创建结果失败: %w", err)
-	}
-	if len(resp.InstanceIDs) == 0 {
-		return fmt.Errorf("MongoDB 创建未返回实例 ID")
-	}
-	c.Instance.CloudInstanceID = resp.InstanceIDs[0]
-	c.Remote = &provision.RemoteInstance{CloudInstanceID: c.Instance.CloudInstanceID, Status: provision.RemoteStatusCreating}
-	if err := c.Store.Update(ctx, c.Instance); err != nil {
-		return err
-	}
 	return nil
 }
 
@@ -473,13 +305,6 @@ func mapStatus(status int) string {
 	default:
 		return fmt.Sprintf("unknown(%d)", status)
 	}
-}
-
-func mongoEngineVersion(c *provision.Context) string {
-	if c.Request != nil && strings.TrimSpace(c.Request.EngineVersion) != "" {
-		return c.Request.EngineVersion
-	}
-	return c.Config.Spec.EngineVersion
 }
 
 func mongoVersion(version string) string {
@@ -683,7 +508,4 @@ func flowID(raw json.RawMessage) string {
 	return fmt.Sprintf("%d", resp.FlowID)
 }
 
-var (
-	_ provision.Provider         = (*Provider)(nil)
-	_ provision.InstanceOperator = (*Provider)(nil)
-)
+var _ provision.Provider = (*Provider)(nil)

@@ -12,7 +12,6 @@ var (
 	ErrRemoteEmpty        = errors.New("实例就绪信息为空")
 	ErrRequestEmpty       = errors.New("请求不能为空")
 	ErrRecorderNil        = errors.New("创建流程未初始化任务记录器")
-	ErrCreateStepNil      = errors.New("创建流程未初始化 CreateStep")
 	ErrProviderNil        = errors.New("云厂商实现为空或名称为空")
 	ErrStepInvalid        = errors.New("步骤编码为空或缺少 Run 实现")
 )
@@ -45,7 +44,7 @@ const (
 	MsgUpdateEndpoint     = "回写实例连接地址失败: %w"
 	MsgSaveNodes          = "保存实例节点失败: %w"
 	MsgProviderRegistered = "云厂商 %s 已注册"
-	MsgProviderCreateStep = "云厂商 %s 未实现 CreateStep"
+	MsgProviderWorkflow   = "云厂商 %s 未提供创建工作流"
 	MsgCreateTaskFailed   = "创建任务失败: %w"
 	MsgCreateTaskPanic    = "创建任务 panic: %v"
 	MsgStepInvalid        = "步骤 %q 编码为空或缺少 Run 实现"

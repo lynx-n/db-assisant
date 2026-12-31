@@ -17,7 +17,7 @@ import (
 )
 
 // InitSystemAccounts 是公共创建流程的数据库步骤。
-// 云厂商 CreateStep 不再感知具体系统账号，新增数据库类型只实现 Engine。
+// 云厂商 Provider 不感知具体系统账号，新增数据库类型只实现 Engine。
 func (a *accountService) InitSystemAccounts(ctx context.Context, instance *model.Instance) error {
 	_, dbEngine, err := a.instanceEngineFor(instance.InstanceID)
 	if err != nil {

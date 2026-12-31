@@ -19,7 +19,7 @@ import (
 	"DBAssistant/pkg/utils"
 )
 
-// Service 负责创建任务的编排：调用云厂商 CreateStep、异步执行。
+// Service 负责创建任务的编排：调用云厂商 Workflow、异步执行。
 type ProvisionService interface {
 	SubmitCreateTask(req *model.CreateInstanceRequest) (*model.ProvisionTaskView, error)
 	GetCreateTask(taskID string) (*model.ProvisionTaskView, error)
@@ -140,19 +140,21 @@ func (s *provisionService) SubmitCreateTask(req *model.CreateInstanceRequest) (*
 		Source:        model.InstanceSourceProvisioned,
 		ProjectID:     req.ProjectID,
 	}
-	c := &provision.Context{
+	state := &provision.RunState{
 		TaskID:         taskID,
+		Kind:           provision.WorkflowKindCreate,
 		Request:        req,
 		Instance:       draft,
 		Artifacts:      make(map[string]any),
 		Resolver:       s.resolver,
+		Provider:       provider,
 		Store:          s.store,
 		SystemAccounts: s.systemAccounts,
 	}
 
 	workflow := provider.CreateWorkflow()
 	if len(workflow.Steps) == 0 {
-		return nil, fmt.Errorf(provision.MsgProviderCreateStep, providerName)
+		return nil, fmt.Errorf(provision.MsgProviderWorkflow, providerName)
 	}
 
 	requestJSON, _ := json.Marshal(redactRequest(req))
@@ -192,58 +194,44 @@ func (s *provisionService) SubmitCreateTask(req *model.CreateInstanceRequest) (*
 		return nil, fmt.Errorf(provision.MsgCreateTaskFailed, err)
 	}
 
-	go s.run(c, provider, workflow)
+	go s.run(state, workflow)
 	return buildTaskView(task, stepRows), nil
 }
 
-func (s *provisionService) run(c *provision.Context, provider provision.Provider, workflow provision.Workflow) {
+func (s *provisionService) run(state *provision.RunState, workflow provision.Workflow) {
 	defer func() {
 		if r := recover(); r != nil {
 			msg := fmt.Sprintf(provision.MsgCreateTaskPanic, r)
-			log.Printf("[provision] task %s %s", c.TaskID, msg)
-			_ = s.tasks.TaskFailed(c.TaskID, msg, false)
-			s.markInstanceFailed(c, msg)
+			log.Printf("[provision] task %s %s", state.TaskID, msg)
+			_ = s.tasks.TaskFailed(state.TaskID, msg, false)
+			s.markInstanceFailed(state, msg)
 		}
 	}()
 
 	ctx, cancel := context.WithTimeout(context.Background(), s.timeout)
 	defer cancel()
-
-	if c.Artifacts == nil {
-		c.Artifacts = map[string]any{}
-	}
-	state := &provision.RunState{
-		TaskID:         c.TaskID,
-		Kind:           provision.WorkflowKindCreate,
-		Request:        c.Request,
-		Instance:       c.Instance,
-		Config:         c.Config,
-		Remote:         c.Remote,
-		Artifacts:      c.Artifacts,
-		Resolver:       c.Resolver,
-		Provider:       provider,
-		Store:          c.Store,
-		SystemAccounts: c.SystemAccounts,
+	if state.Artifacts == nil {
+		state.Artifacts = map[string]any{}
 	}
 	runner := &provision.Runner{Recorder: s.tasks}
 	if err := runner.Run(ctx, workflow, state); err != nil {
-		log.Printf("[provision] task %s failed: %v", c.TaskID, err)
-		s.markInstanceFailed(c, err.Error())
+		log.Printf("[provision] task %s failed: %v", state.TaskID, err)
+		s.markInstanceFailed(state, err.Error())
 	}
 }
 
-func (s *provisionService) markInstanceFailed(c *provision.Context, reason string) {
-	if c == nil || c.Instance == nil {
+func (s *provisionService) markInstanceFailed(state *provision.RunState, reason string) {
+	if state == nil || state.Instance == nil {
 		return
 	}
-	if persisted, _ := c.Artifacts["draftPersisted"].(bool); !persisted {
+	if persisted, _ := state.Artifacts["draftPersisted"].(bool); !persisted {
 		return
 	}
-	c.Instance.Status = model.InstanceStatusFailed
-	c.Instance.Description = truncate(reason, 500)
-	c.Instance.UpdatedTime = time.Now()
-	if err := s.instances.UpdateInstance(c.Instance); err != nil {
-		log.Printf("[provision] task %s mark instance failed: %v", c.TaskID, err)
+	state.Instance.Status = model.InstanceStatusFailed
+	state.Instance.Description = truncate(reason, 500)
+	state.Instance.UpdatedTime = time.Now()
+	if err := s.instances.UpdateInstance(state.Instance); err != nil {
+		log.Printf("[provision] task %s mark instance failed: %v", state.TaskID, err)
 	}
 }
 

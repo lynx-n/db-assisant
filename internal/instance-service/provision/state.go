@@ -29,12 +29,10 @@ type RunState struct {
 	Provider       Provider
 	Store          InstanceStore
 	SystemAccounts SystemAccountProvisioner
-	Operator       InstanceOperator
 	SyncInstance   func(ctx context.Context, instanceID string) error
 }
 
 // Provider 是多云、多数据库 Provider 的目标契约。
-// 旧的 CreateStep/InstanceOperator Provider 在迁移期保留为 LegacyProvider。
 type Provider interface {
 	Name() string
 	DisplayName() string

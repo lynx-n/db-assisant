@@ -14,6 +14,34 @@ import (
 	"DBAssistant/pkg/constant"
 )
 
+// OperationWorkflow 返回该云/数据库支持的公共运维流程。
+func (p *Provider) OperationWorkflow(op provision.OperationType) (provision.Workflow, bool) {
+	if _, ok := p.Capabilities().Operations[op]; !ok {
+		return provision.Workflow{}, false
+	}
+	return steps.OperationWorkflow(p.executeOperation, p.waitOperation), true
+}
+
+func (p *Provider) executeOperation(ctx context.Context, state *provision.RunState) error {
+	result, err := p.ExecuteOperation(ctx, state.Config, state.Instance.CloudInstanceID, *state.Operation)
+	if err != nil {
+		return err
+	}
+	if state.Artifacts == nil {
+		state.Artifacts = map[string]any{}
+	}
+	state.Artifacts[provision.ArtifactOperationResult] = result
+	return nil
+}
+
+func (p *Provider) waitOperation(ctx context.Context, state *provision.RunState) error {
+	result, _ := state.Artifacts[provision.ArtifactOperationResult].(*provision.OperationResult)
+	if result == nil || result.AsyncRequestID == "" {
+		return provision.SkipStep("无异步任务需要等待")
+	}
+	return p.WaitOperation(ctx, state.Config, result.AsyncRequestID)
+}
+
 // CreateWorkflow 组装腾讯云 MongoDB 的声明式创建流程。
 func (p *Provider) CreateWorkflow() provision.Workflow {
 	return provision.Workflow{
