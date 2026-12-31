@@ -88,6 +88,9 @@ type RemoteInstance struct {
 	Raw             map[string]any
 }
 
+// ArtifactDraftPersisted 标记实例草稿已落库。
+const ArtifactDraftPersisted = "draftPersisted"
+
 // DraftCloudInstancePrefix 是草稿实例的占位云上 ID 前缀。
 // 真实的云上 ID 要等创建接口返回后再覆盖。
 const DraftCloudInstancePrefix = "draft-"
@@ -135,6 +138,12 @@ const (
 	StepInitSystemAccounts StepCode = "InitSystemAccounts"
 	StepInitWhitelist      StepCode = "InitWhitelist"
 	StepPersistInstance    StepCode = "PersistInstance"
+
+	StepValidateOperation StepCode = "ValidateOperation"
+	StepExecuteOperation  StepCode = "ExecuteOperation"
+	StepWaitOperation     StepCode = "WaitOperation"
+	StepApplyResult       StepCode = "ApplyResult"
+	StepSyncInstance      StepCode = "SyncInstance"
 )
 
 var stepTitles = map[StepCode]string{
@@ -147,6 +156,11 @@ var stepTitles = map[StepCode]string{
 	StepInitSystemAccounts: "初始化系统账号",
 	StepInitWhitelist:      "配置访问白名单",
 	StepPersistInstance:    "保存实例信息",
+	StepValidateOperation:  "校验运维请求",
+	StepExecuteOperation:   "提交运维操作",
+	StepWaitOperation:      "等待运维完成",
+	StepApplyResult:        "应用运维结果",
+	StepSyncInstance:       "同步实例信息",
 }
 
 func StepTitle(code StepCode) string {

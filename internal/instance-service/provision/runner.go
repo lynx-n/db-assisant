@@ -8,14 +8,14 @@ import (
 	"time"
 )
 
-// Runner 按公共流程顺序调用 CreateStep 的子步骤，失败时统一调用 Rollback。
-type Runner struct {
+// LegacyRunner 按旧的固定流程调用 CreateStep 子步骤，失败时调用 Rollback。
+type LegacyRunner struct {
 	Recorder TaskRecorder
 	// RollbackTimeout 是补偿超时，避免主流程超时后回滚也被立刻取消。
 	RollbackTimeout time.Duration
 }
 
-func (r *Runner) Run(ctx context.Context, c *Context, step CreateStep) error {
+func (r *LegacyRunner) Run(ctx context.Context, c *Context, step CreateStep) error {
 	if r.Recorder == nil {
 		return ErrRecorderNil
 	}
@@ -95,7 +95,7 @@ func safeInvoke(ctx context.Context, invoker createStepInvoker, step CreateStep,
 	return invoker.run(ctx, step, c)
 }
 
-func (r *Runner) rollback(c *Context, step CreateStep, failedStep StepCode) (failed bool) {
+func (r *LegacyRunner) rollback(c *Context, step CreateStep, failedStep StepCode) (failed bool) {
 	timeout := r.RollbackTimeout
 	if timeout <= 0 {
 		timeout = 5 * time.Minute

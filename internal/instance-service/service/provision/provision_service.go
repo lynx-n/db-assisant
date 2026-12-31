@@ -141,6 +141,8 @@ func (s *provisionService) SubmitCreateTask(req *model.CreateInstanceRequest) (*
 	if createStep == nil {
 		return nil, fmt.Errorf(provision.MsgProviderCreateStep, providerName)
 	}
+	workflowProvider := provision.AdaptLegacyProvider(provider)
+	workflow := workflowProvider.CreateWorkflow()
 
 	requestJSON, _ := json.Marshal(redactRequest(req))
 	now := time.Now()
@@ -157,13 +159,17 @@ func (s *provisionService) SubmitCreateTask(req *model.CreateInstanceRequest) (*
 		CreatedAt:     now,
 		UpdatedAt:     now,
 	}
-	stepRows := make([]model.ProvisionTaskStep, 0, len(provision.CreateWorkflowCodes))
-	for i, code := range provision.CreateWorkflowCodes {
+	stepRows := make([]model.ProvisionTaskStep, 0, len(workflow.Steps))
+	for i, step := range workflow.Steps {
+		title := step.Title
+		if title == "" {
+			title = provision.StepTitle(step.Code)
+		}
 		stepRows = append(stepRows, model.ProvisionTaskStep{
 			TaskID:   taskID,
 			Seq:      i + 1,
-			StepName: string(code),
-			Title:    provision.StepTitle(code),
+			StepName: string(step.Code),
+			Title:    title,
 			Status:   model.StepStatusPending,
 		})
 	}
@@ -175,11 +181,11 @@ func (s *provisionService) SubmitCreateTask(req *model.CreateInstanceRequest) (*
 		return nil, fmt.Errorf(provision.MsgCreateTaskFailed, err)
 	}
 
-	go s.run(c, createStep)
+	go s.run(c, workflowProvider, workflow)
 	return buildTaskView(task, stepRows), nil
 }
 
-func (s *provisionService) run(c *provision.Context, step provision.CreateStep) {
+func (s *provisionService) run(c *provision.Context, provider provision.WorkflowProvider, workflow provision.Workflow) {
 	defer func() {
 		if r := recover(); r != nil {
 			msg := fmt.Sprintf(provision.MsgCreateTaskPanic, r)
@@ -192,8 +198,24 @@ func (s *provisionService) run(c *provision.Context, step provision.CreateStep) 
 	ctx, cancel := context.WithTimeout(context.Background(), s.timeout)
 	defer cancel()
 
+	if c.Artifacts == nil {
+		c.Artifacts = map[string]any{}
+	}
+	state := &provision.RunState{
+		TaskID:         c.TaskID,
+		Kind:           provision.WorkflowKindCreate,
+		Request:        c.Request,
+		Instance:       c.Instance,
+		Config:         c.Config,
+		Remote:         c.Remote,
+		Artifacts:      c.Artifacts,
+		Resolver:       c.Resolver,
+		Provider:       provider,
+		Store:          c.Store,
+		SystemAccounts: c.SystemAccounts,
+	}
 	runner := &provision.Runner{Recorder: s.tasks}
-	if err := runner.Run(ctx, c, step); err != nil {
+	if err := runner.Run(ctx, workflow, state); err != nil {
 		log.Printf("[provision] task %s failed: %v", c.TaskID, err)
 		s.markInstanceFailed(c, err.Error())
 	}

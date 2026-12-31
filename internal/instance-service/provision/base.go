@@ -338,6 +338,11 @@ const (
 	generatedPasswordPrefix = "Dba1!"
 )
 
+// GenerateDefaultPassword 生成满足当前默认数据库规则的创建密码。
+func GenerateDefaultPassword() (string, error) {
+	return generatePassword(generatedPasswordLength)
+}
+
 func generatePassword(length int) (string, error) {
 	const alphabet = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789_+-&=!@#$%^*()"
 	if length < 8 {
