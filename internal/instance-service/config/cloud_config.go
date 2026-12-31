@@ -77,7 +77,7 @@ func (r *Resolver) Resolve(_ context.Context, req *model.CreateInstanceRequest) 
 	if err != nil {
 		return nil, err
 	}
-	engineVersion := firstNonEmpty(req.EngineVersion, spec.EngineVersion, cfg.DefaultEngineVersion, constant.DEFAULT_MYSQL_ENGINE_VERSION)
+	engineVersion := firstNonEmpty(req.EngineVersion, spec.EngineVersion, cfg.DefaultEngineVersion)
 	volumeGB := spec.VolumeGB
 	if req.StorageGB > 0 {
 		volumeGB = req.StorageGB
