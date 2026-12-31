@@ -227,6 +227,8 @@ type ProviderCapabilities struct {
 	DeploymentModes map[string]DeploymentModeCapability   `json:"deploymentModes,omitempty"`
 	Operations      map[OperationType]OperationCapability `json:"operations,omitempty"`
 	EngineVersions  map[string]EngineVersionCapability    `json:"engineVersions,omitempty"`
+	OptionKeys      map[string]OptionSpec                 `json:"optionKeys,omitempty"`
+	ValidateOptions OptionValidator                       `json:"-"`
 }
 
 type Provider interface {

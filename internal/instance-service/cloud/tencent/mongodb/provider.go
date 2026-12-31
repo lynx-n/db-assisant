@@ -60,6 +60,14 @@ func (p *Provider) Capabilities() provision.ProviderCapabilities {
 			"7.0": {DisplayName: "MongoDB 7.0"},
 			"8.0": {DisplayName: "MongoDB 8.0"},
 		},
+		OptionKeys: map[string]provision.OptionSpec{
+			"machineCode":        {Type: provision.OptionTypeString, Default: defaultMachine},
+			"mongosCpu":          {Type: provision.OptionTypeInt, Default: int64(2), Min: int64Ptr(1), Max: int64Ptr(64)},
+			"mongosMemory":       {Type: provision.OptionTypeInt, Default: int64(4), Min: int64Ptr(1), Max: int64Ptr(256)},
+			"configServerCpu":    {Type: provision.OptionTypeInt, Default: int64(1), Min: int64Ptr(1), Max: int64Ptr(32)},
+			"configServerMemory": {Type: provision.OptionTypeInt, Default: int64(2), Min: int64Ptr(1), Max: int64Ptr(64)},
+			"configServerVolume": {Type: provision.OptionTypeInt, Default: int64(20), Min: int64Ptr(20), Max: int64Ptr(1000)},
+		},
 		Operations: map[provision.OperationType]provision.OperationCapability{
 			provision.OperationRestart:           {DisplayName: "重启节点", Async: true},
 			provision.OperationScale:             {DisplayName: "变配", Async: true},
@@ -229,13 +237,17 @@ func (s *createStep) Create(ctx context.Context, c *provision.Context) error {
 	if c.Request != nil && c.Request.StorageGB > 0 {
 		volumeGB = c.Request.StorageGB
 	}
+	options := c.Request.Options
+	if len(options) == 0 {
+		options = topology.Options
+	}
 	payload := map[string]any{
 		"Memory":          memoryGB,
 		"Volume":          volumeGB,
 		"ReplicateSetNum": replicateSetNum,
 		"NodeNum":         nodeNum,
 		"MongoVersion":    mongoVersion(mongoEngineVersion(c)),
-		"MachineCode":     optionString(topology.Options, "machineCode", defaultMachine),
+		"MachineCode":     optionString(options, "machineCode", defaultMachine),
 		"GoodsNum":        1,
 		"ClusterType":     mode,
 		"Zone":            c.Config.Network.Zone,
@@ -244,11 +256,11 @@ func (s *createStep) Create(ctx context.Context, c *provision.Context) error {
 	}
 	if mode == constant.DEPLOYMENT_MODE_SHARD {
 		payload["MongosNum"] = topology.Count("mongos")
-		payload["MongosCpu"] = optionInt(topology.Options, "mongosCpu", 2)
-		payload["MongosMemory"] = optionInt(topology.Options, "mongosMemory", 4)
-		payload["ConfigServerCpu"] = optionInt(topology.Options, "configServerCpu", 1)
-		payload["ConfigServerMemory"] = optionInt(topology.Options, "configServerMemory", 2)
-		payload["ConfigServerVolume"] = optionInt(topology.Options, "configServerVolume", 20)
+		payload["MongosCpu"] = optionInt(options, "mongosCpu", 2)
+		payload["MongosMemory"] = optionInt(options, "mongosMemory", 4)
+		payload["ConfigServerCpu"] = optionInt(options, "configServerCpu", 1)
+		payload["ConfigServerMemory"] = optionInt(options, "configServerMemory", 2)
+		payload["ConfigServerVolume"] = optionInt(options, "configServerVolume", 20)
 	}
 	if c.Config.Network.VpcID != "" {
 		payload["VpcId"] = c.Config.Network.VpcID
@@ -322,6 +334,8 @@ func firstNonZero(values ...int) int {
 	}
 	return 0
 }
+
+func int64Ptr(value int64) *int64 { return &value }
 
 func optionString(options map[string]any, key, fallback string) string {
 	if value, ok := options[key].(string); ok && strings.TrimSpace(value) != "" {

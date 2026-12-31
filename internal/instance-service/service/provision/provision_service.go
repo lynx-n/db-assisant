@@ -109,6 +109,21 @@ func (s *provisionService) SubmitCreateTask(req *model.CreateInstanceRequest) (*
 		}
 	}
 
+	if err := mergeLegacyTopologyOptions(req); err != nil {
+		return nil, err
+	}
+	caps := provider.Capabilities()
+	options, err := provision.ValidateOptions(caps, req.Options)
+	if err != nil {
+		return nil, err
+	}
+	if caps.ValidateOptions != nil {
+		if err := caps.ValidateOptions(options, req); err != nil {
+			return nil, err
+		}
+	}
+	req.Options = options
+
 	taskID := "pt-" + utils.MustGetUIDString()
 	if req.ClientToken == "" {
 		req.ClientToken = taskID
@@ -358,6 +373,21 @@ func (s *provisionService) applyEngineDefaults(req *model.CreateInstanceRequest)
 	}
 	if strings.TrimSpace(req.AdminAccount) == "" {
 		req.AdminAccount = desc.DefaultAdminAccount
+	}
+	return nil
+}
+
+func mergeLegacyTopologyOptions(req *model.CreateInstanceRequest) error {
+	if req == nil || len(req.Topology.Options) == 0 {
+		return nil
+	}
+	if req.Options == nil {
+		req.Options = make(map[string]any, len(req.Topology.Options))
+	}
+	for key, value := range req.Topology.Options {
+		if _, exists := req.Options[key]; !exists {
+			req.Options[key] = value
+		}
 	}
 	return nil
 }

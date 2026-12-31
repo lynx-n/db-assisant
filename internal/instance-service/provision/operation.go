@@ -30,6 +30,7 @@ type OperationRequest struct {
 	DstSlave         string
 	BackupMethod     string
 	BackupName       string
+	Options          map[string]any
 }
 
 type OperationResult struct {

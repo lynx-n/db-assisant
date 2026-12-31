@@ -46,24 +46,25 @@ const (
 // CreateInstanceRequest 是页面发起创建实例时唯一需要关心的参数。
 // region / zone / networkID 是高级覆盖项，普通用户不填，全部从配置管理解析。
 type CreateInstanceRequest struct {
-	CloudProvider string   `json:"cloudProvider" binding:"required"` // 云厂商，如 tencentcloud
-	DBType        string   `json:"dbType" binding:"required"`        // 数据库类型，首版仅 MySQL
-	EngineVersion string   `json:"engineVersion"`                    // 引擎版本，如 8.0
-	Spec          string   `json:"spec"`                             // 逻辑规格，如 2C8G
-	StorageGB     int      `json:"storageGB"`                        // 存储大小，0 表示用规格默认值
-	ChargeType    string   `json:"chargeType"`                       // 计费方式：按量付费 / 包年包月
-	PeriodMonths  int      `json:"periodMonths"`                     // 包年包月时长（月）
-	InstanceName  string   `json:"instanceName" binding:"required"`  // 实例名称
-	Region        string   `json:"region"`                           // 高级覆盖：地域
-	Zone          string   `json:"zone"`                             // 高级覆盖：可用区
-	NetworkID     string   `json:"networkId"`                        // 高级覆盖：网络配置 ID
-	Count         int      `json:"count"`                            // 首版只支持 1
-	ClientToken   string   `json:"clientToken"`                      // 幂等键
-	AdminPassword string   `json:"adminPassword"`                    // 留空则由服务端生成
-	AdminAccount  string   `json:"adminAccount"`                     // 留空则由数据库类型决定
-	Port          int      `json:"port"`                             // 留空则由配置管理给默认值
-	Topology      Topology `json:"topology"`                         // 部署拓扑，由数据库 Provider 解释
-	ProjectID     int64    `json:"-"`                                // 由鉴权上下文注入，不接受客户端伪造
+	CloudProvider string         `json:"cloudProvider" binding:"required"` // 云厂商，如 tencentcloud
+	DBType        string         `json:"dbType" binding:"required"`        // 数据库类型，首版仅 MySQL
+	EngineVersion string         `json:"engineVersion"`                    // 引擎版本，如 8.0
+	Spec          string         `json:"spec"`                             // 逻辑规格，如 2C8G
+	StorageGB     int            `json:"storageGB"`                        // 存储大小，0 表示用规格默认值
+	ChargeType    string         `json:"chargeType"`                       // 计费方式：按量付费 / 包年包月
+	PeriodMonths  int            `json:"periodMonths"`                     // 包年包月时长（月）
+	InstanceName  string         `json:"instanceName" binding:"required"`  // 实例名称
+	Region        string         `json:"region"`                           // 高级覆盖：地域
+	Zone          string         `json:"zone"`                             // 高级覆盖：可用区
+	NetworkID     string         `json:"networkId"`                        // 高级覆盖：网络配置 ID
+	Count         int            `json:"count"`                            // 首版只支持 1
+	ClientToken   string         `json:"clientToken"`                      // 幂等键
+	AdminPassword string         `json:"adminPassword"`                    // 留空则由服务端生成
+	AdminAccount  string         `json:"adminAccount"`                     // 留空则由数据库类型决定
+	Port          int            `json:"port"`                             // 留空则由配置管理给默认值
+	Topology      Topology       `json:"topology"`                         // 部署拓扑，由数据库 Provider 解释
+	Options       map[string]any `json:"options,omitempty"`                // 云/数据库专属售卖参数
+	ProjectID     int64          `json:"-"`                                // 由鉴权上下文注入，不接受客户端伪造
 }
 
 const (

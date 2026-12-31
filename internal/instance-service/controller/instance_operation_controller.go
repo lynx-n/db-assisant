@@ -27,16 +27,17 @@ func NewInstanceOperationController() *InstanceOperationController {
 }
 
 type operationRequest struct {
-	Type             string   `json:"type" binding:"required"`
-	CPU              int      `json:"cpu"`
-	MemoryMB         int      `json:"memoryMB"`
-	StorageGB        int      `json:"storageGB"`
-	Password         string   `json:"password"`
-	InstanceName     string   `json:"instanceName"`
-	SecurityGroupIDs []string `json:"securityGroupIds"`
-	DstSlave         string   `json:"dstSlave"`
-	BackupMethod     string   `json:"backupMethod"`
-	BackupName       string   `json:"backupName"`
+	Type             string         `json:"type" binding:"required"`
+	CPU              int            `json:"cpu"`
+	MemoryMB         int            `json:"memoryMB"`
+	StorageGB        int            `json:"storageGB"`
+	Password         string         `json:"password"`
+	InstanceName     string         `json:"instanceName"`
+	SecurityGroupIDs []string       `json:"securityGroupIds"`
+	DstSlave         string         `json:"dstSlave"`
+	BackupMethod     string         `json:"backupMethod"`
+	BackupName       string         `json:"backupName"`
+	Options          map[string]any `json:"options"`
 }
 
 func (c *InstanceOperationController) Options(ctx *gin.Context) {
@@ -66,6 +67,7 @@ func (c *InstanceOperationController) Submit(ctx *gin.Context) {
 		DstSlave:         request.DstSlave,
 		BackupMethod:     request.BackupMethod,
 		BackupName:       request.BackupName,
+		Options:          request.Options,
 	}, ctx.GetString("username"))
 	if err != nil {
 		response.RespErr(ctx, operationErrStatus(err), err)
