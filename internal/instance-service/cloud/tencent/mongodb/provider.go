@@ -79,10 +79,6 @@ func (p *Provider) Capabilities() provision.ProviderCapabilities {
 }
 
 // CreateWorkflow 把旧的 CreateStep 实现适配为声明式 Workflow，迁移期使用。
-func (p *Provider) CreateWorkflow() provision.Workflow {
-	return provision.AdaptLegacyProvider(p).CreateWorkflow()
-}
-
 // OperationWorkflow 返回该云/数据库支持的公共运维流程。
 func (p *Provider) OperationWorkflow(op provision.OperationType) (provision.Workflow, bool) {
 	if _, ok := p.Capabilities().Operations[op]; !ok {
