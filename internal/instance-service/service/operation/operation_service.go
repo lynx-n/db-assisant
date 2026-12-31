@@ -53,20 +53,25 @@ type OperationService interface {
 }
 
 type instanceOperationService struct {
-	repository repository.InstanceOperationRepository
-	instances  repository.InstanceRepository
-	registry   *provision.Registry
-	resolver   *cloudconfig.Resolver
-	sync       instance.SyncService
+	repository     repository.InstanceOperationRepository
+	instances      repository.InstanceRepository
+	operationSteps repository.InstanceOperationStepRepository
+	registry       *provision.Registry
+	resolver       *cloudconfig.Resolver
+	sync           instance.SyncService
+	recorder       provision.TaskRecorder
 }
 
 func NewOperationService(registry *provision.Registry, syncService instance.SyncService) OperationService {
+	steps := repository.NewInstanceOperationStepRepository()
 	return &instanceOperationService{
-		repository: repository.NewInstanceOperationRepository(),
-		instances:  repository.NewInstanceRepository(),
-		registry:   registry,
-		resolver:   cloudconfig.NewResolver(),
-		sync:       syncService,
+		repository:     repository.NewInstanceOperationRepository(),
+		instances:      repository.NewInstanceRepository(),
+		operationSteps: steps,
+		registry:       registry,
+		resolver:       cloudconfig.NewResolver(),
+		sync:           syncService,
+		recorder:       &operationTaskRecorder{steps: steps},
 	}
 }
 
@@ -88,6 +93,15 @@ func (s *instanceOperationService) SubmitOperation(ctx context.Context, instance
 	if running {
 		return nil, ErrOperationRunning
 	}
+	providerName := cloudconfig.NormalizeProvider(instance.CloudProvider)
+	provider, ok := s.registry.Get(providerName, instance.DBType)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", ErrOperationUnsupported, providerName)
+	}
+	workflow, ok := provider.OperationWorkflow(req.Type)
+	if !ok || len(workflow.Steps) == 0 {
+		return nil, fmt.Errorf("%w: %s", ErrOperationUnsupported, providerName)
+	}
 	operation := &model.InstanceOperation{
 		OperationID:   uuid.NewString(),
 		InstanceID:    instance.InstanceID,
@@ -101,8 +115,12 @@ func (s *instanceOperationService) SubmitOperation(ctx context.Context, instance
 	if err := s.repository.Create(operation); err != nil {
 		return nil, err
 	}
+	if err := s.operationSteps.CreateSteps(operation.OperationID, operationStepRows(workflow)); err != nil {
+		s.failOperation(operation, err)
+		return nil, err
+	}
 	snapshot := *operation
-	go s.run(instance, req, operation)
+	go s.run(instance, req, operation, provider, workflow)
 	return &snapshot, nil
 }
 
@@ -118,26 +136,24 @@ func (s *instanceOperationService) GetOperation(operationID string) (*model.Inst
 	if operation == nil {
 		return nil, ErrOperationNotFound
 	}
+	if s.operationSteps != nil {
+		operation.Steps, _ = s.operationSteps.GetSteps(operation.OperationID)
+	}
 	return operation, nil
 }
 
-func (s *instanceOperationService) run(instance *model.Instance, req provision.OperationRequest, operation *model.InstanceOperation) {
+func (s *instanceOperationService) run(instance *model.Instance, req provision.OperationRequest, operation *model.InstanceOperation, provider provision.Provider, workflow provision.Workflow) {
 	started := time.Now()
 	operation.Status = model.OperationStatusRunning
 	operation.StartedAt = &started
 	_ = s.repository.Update(operation)
 
-	providerName := cloudconfig.NormalizeProvider(instance.CloudProvider)
-	provider, ok := s.registry.Get(providerName, instance.DBType)
-	if !ok {
-		s.failOperation(operation, fmt.Errorf("%w: %s", ErrOperationUnsupported, providerName))
-		return
-	}
 	operator, ok := provider.(provision.InstanceOperator)
 	if !ok {
-		s.failOperation(operation, fmt.Errorf("%w: %s", ErrOperationUnsupported, providerName))
+		s.failOperation(operation, fmt.Errorf("%w: %s", ErrOperationUnsupported, provider.Name()))
 		return
 	}
+	providerName := cloudconfig.NormalizeProvider(instance.CloudProvider)
 	cfg, err := s.resolver.Load(context.Background(), providerName)
 	if err != nil {
 		s.failOperation(operation, err)
@@ -145,23 +161,37 @@ func (s *instanceOperationService) run(instance *model.Instance, req provision.O
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Minute)
 	defer cancel()
-	result, err := operator.ExecuteOperation(ctx, cfg, instance.CloudInstanceID, req)
-	if err != nil {
-		s.failOperation(operation, err)
-		return
-	}
-	operation.AsyncRequestID = result.AsyncRequestID
-	operation.BackupID = result.BackupID
-	operation.Message = result.Message
-	_ = s.repository.Update(operation)
 
-	if err := operator.WaitOperation(ctx, cfg, result.AsyncRequestID); err != nil {
+	state := &provision.RunState{
+		TaskID:    operation.OperationID,
+		Kind:      provision.WorkflowKindOperation,
+		Operation: &req,
+		Instance:  instance,
+		Config:    cfg,
+		Artifacts: map[string]any{},
+		Provider:  provider,
+		Store:     operationInstanceStore{repository: s.instances},
+		Operator:  operator,
+	}
+	if s.sync != nil {
+		state.SyncInstance = func(ctx context.Context, instanceID string) error {
+			_, err := s.sync.SyncInstance(ctx, instanceID)
+			return err
+		}
+	}
+	recorder := s.recorder
+	if recorder == nil {
+		recorder = &operationTaskRecorder{steps: s.operationSteps}
+	}
+	runner := &provision.Runner{Recorder: recorder}
+	if err := runner.Run(ctx, workflow, state); err != nil {
 		s.failOperation(operation, err)
 		return
 	}
-	if err := s.applyOperationResult(ctx, instance, req, result); err != nil {
-		s.failOperation(operation, err)
-		return
+	if result, ok := state.Artifacts[provision.ArtifactOperationResult].(*provision.OperationResult); ok && result != nil {
+		operation.AsyncRequestID = result.AsyncRequestID
+		operation.BackupID = result.BackupID
+		operation.Message = result.Message
 	}
 	finish := time.Now()
 	operation.Status = model.OperationStatusSucceeded
@@ -173,45 +203,35 @@ func (s *instanceOperationService) run(instance *model.Instance, req provision.O
 	_ = s.repository.Update(operation)
 }
 
-func (s *instanceOperationService) applyOperationResult(ctx context.Context, instance *model.Instance, req provision.OperationRequest, result *provision.OperationResult) error {
-	switch req.Type {
-	case provision.OperationResetRootPassword:
-		instance.AdminPassword = req.Password
-	case provision.OperationRename:
-		instance.InstanceName = req.InstanceName
-	case provision.OperationSecurityGroups:
-		instance.SecurityGroupID = strings.Join(req.SecurityGroupIDs, ",")
-	case provision.OperationScale:
-		if req.CPU > 0 {
-			instance.CPU = req.CPU
+type operationInstanceStore struct {
+	repository repository.InstanceRepository
+}
+
+func (s operationInstanceStore) Create(_ context.Context, instance *model.Instance) error {
+	return s.repository.CreateInstance(instance)
+}
+func (s operationInstanceStore) Update(_ context.Context, instance *model.Instance) error {
+	return s.repository.UpdateInstance(instance)
+}
+func (s operationInstanceStore) SaveNodes(_ context.Context, instanceID string, nodes []model.InstanceNode) error {
+	return s.repository.SaveNodes(instanceID, nodes)
+}
+
+func operationStepRows(workflow provision.Workflow) []model.InstanceOperationStep {
+	rows := make([]model.InstanceOperationStep, 0, len(workflow.Steps))
+	for i, step := range workflow.Steps {
+		title := step.Title
+		if title == "" {
+			title = provision.StepTitle(step.Code)
 		}
-		if req.MemoryMB > 0 {
-			instance.Memory = (req.MemoryMB + 1023) / 1024
-		}
-		if req.StorageGB > 0 {
-			instance.StorageGB = req.StorageGB
-		}
-		instance.Spec = fmt.Sprintf("%dC%dG", instance.CPU, instance.Memory)
-	case provision.OperationStop:
-		instance.Status = provision.RemoteStatusIsolated
-	case provision.OperationStart:
-		instance.Status = model.InstanceStatusRunning
+		rows = append(rows, model.InstanceOperationStep{
+			Seq:      i + 1,
+			StepName: string(step.Code),
+			Title:    title,
+			Status:   model.StepStatusPending,
+		})
 	}
-	instance.UpdatedTime = time.Now()
-	if err := s.instances.UpdateInstance(instance); err != nil {
-		return err
-	}
-	if req.Type == provision.OperationBackup ||
-		req.Type == provision.OperationResetRootPassword ||
-		req.Type == provision.OperationStop ||
-		req.Type == provision.OperationStart {
-		return nil
-	}
-	// 云上操作成功后同步一次，避免本地状态/节点信息滞后；同步失败不影响操作成功。
-	if _, err := s.sync.SyncInstance(ctx, instance.InstanceID); err != nil {
-		log.Printf("运维操作 %s 后同步实例 %s 失败: %v", req.Type, instance.InstanceID, err)
-	}
-	return nil
+	return rows
 }
 
 func (s *instanceOperationService) failOperation(operation *model.InstanceOperation, err error) {
@@ -327,6 +347,7 @@ func operationParams(req provision.OperationRequest) string {
 		"securityGroupIds": req.SecurityGroupIDs,
 		"dstSlave":         req.DstSlave,
 		"backupMethod":     req.BackupMethod,
+		"options":          req.Options,
 	}
 	data, _ := json.Marshal(payload)
 	return string(data)

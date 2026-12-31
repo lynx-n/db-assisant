@@ -13,6 +13,7 @@ import (
 	cdb "DBAssistant/internal/instance-service/cloud/tencent"
 	model "DBAssistant/internal/instance-service/models"
 	"DBAssistant/internal/instance-service/provision"
+	"DBAssistant/internal/instance-service/provision/steps"
 	"DBAssistant/pkg/constant"
 )
 
@@ -82,9 +83,12 @@ func (p *Provider) CreateWorkflow() provision.Workflow {
 	return provision.AdaptLegacyProvider(p).CreateWorkflow()
 }
 
-// OperationWorkflow 在运维迁移阶段实现。
-func (p *Provider) OperationWorkflow(provision.OperationType) (provision.Workflow, bool) {
-	return provision.Workflow{}, false
+// OperationWorkflow 返回该云/数据库支持的公共运维流程。
+func (p *Provider) OperationWorkflow(op provision.OperationType) (provision.Workflow, bool) {
+	if _, ok := p.Capabilities().Operations[op]; !ok {
+		return provision.Workflow{}, false
+	}
+	return steps.OperationWorkflow(op), true
 }
 
 func (p *Provider) CreateStep() provision.CreateStep { return &createStep{provider: p} }

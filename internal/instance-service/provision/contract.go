@@ -91,6 +91,9 @@ type RemoteInstance struct {
 // ArtifactDraftPersisted 标记实例草稿已落库。
 const ArtifactDraftPersisted = "draftPersisted"
 
+// ArtifactOperationResult 保存云运维接口返回的异步任务/备份信息。
+const ArtifactOperationResult = "operationResult"
+
 // DraftCloudInstancePrefix 是草稿实例的占位云上 ID 前缀。
 // 真实的云上 ID 要等创建接口返回后再覆盖。
 const DraftCloudInstancePrefix = "draft-"
