@@ -4,6 +4,7 @@ package mysql
 
 import (
 	tencent "DBAssistant/internal/instance-service/cloud/tencent"
+	"DBAssistant/internal/instance-service/cloud/tencent/api"
 	"context"
 	"encoding/json"
 	"os"
@@ -203,13 +204,12 @@ func TestLiveCreateDryRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildCreatePayloadFromState: %v", err)
 	}
-	payload["DryRun"] = true
-
-	raw, err := client.Call(ctx, actionCreateDBInstanceHour, cdbVersion, payload)
+	payload.DryRun = true
+	resp, err := api.CreateDBInstanceHour(ctx, client, *payload)
 	if err != nil {
 		t.Fatalf("CreateDBInstanceHour DryRun: %v", err)
 	}
-	t.Logf("CreateDBInstanceHour DryRun ok (memory=%dMB cpu=%d volume=%dGB): %s", memoryMB, cpu, volumeGB, string(raw))
+	t.Logf("CreateDBInstanceHour DryRun ok (memory=%dMB cpu=%d volume=%dGB): %+v", memoryMB, cpu, volumeGB, resp)
 }
 
 func envInt(key string, fallback int) int {

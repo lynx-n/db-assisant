@@ -4,7 +4,7 @@ import (
 	"context"
 
 	cdb "DBAssistant/internal/instance-service/cloud/tencent"
-	"encoding/json"
+	"DBAssistant/internal/instance-service/cloud/tencent/api"
 	"fmt"
 	"strings"
 
@@ -161,55 +161,45 @@ func (p *Provider) createInstance(ctx context.Context, state *provision.RunState
 	if len(options) == 0 {
 		options = topology.Options
 	}
-	payload := map[string]any{
-		"Memory":          memoryGB,
-		"Volume":          volumeGB,
-		"ReplicateSetNum": replicateSetNum,
-		"NodeNum":         nodeNum,
-		"MongoVersion":    mongoVersion(mongoEngineVersionFromState(state)),
-		"MachineCode":     optionString(options, "machineCode", defaultMachine),
-		"GoodsNum":        1,
-		"ClusterType":     mode,
-		"Zone":            cfg.Network.Zone,
-		"InstanceName":    state.Instance.InstanceName,
-		"Password":        state.Instance.AdminPassword,
+	payload := api.CreateMongoInstanceRequest{
+		Memory: memoryGB, Volume: volumeGB, ReplicateSetNum: replicateSetNum, NodeNum: nodeNum,
+		MongoVersion: mongoVersion(mongoEngineVersionFromState(state)),
+		MachineCode:  optionString(options, "machineCode", defaultMachine), GoodsNum: 1,
+		ClusterType: mode, Zone: cfg.Network.Zone, InstanceName: state.Instance.InstanceName,
+		Password: state.Instance.AdminPassword,
 	}
 	if mode == constant.DEPLOYMENT_MODE_SHARD {
-		payload["MongosNum"] = topology.Count("mongos")
-		payload["MongosCpu"] = optionInt(options, "mongosCpu", 2)
-		payload["MongosMemory"] = optionInt(options, "mongosMemory", 4)
-		payload["ConfigServerCpu"] = optionInt(options, "configServerCpu", 1)
-		payload["ConfigServerMemory"] = optionInt(options, "configServerMemory", 2)
-		payload["ConfigServerVolume"] = optionInt(options, "configServerVolume", 20)
+		payload.MongosNum = topology.Count("mongos")
+		payload.MongosCpu = optionInt(options, "mongosCpu", 2)
+		payload.MongosMemory = optionInt(options, "mongosMemory", 4)
+		payload.ConfigServerCpu = optionInt(options, "configServerCpu", 1)
+		payload.ConfigServerMemory = optionInt(options, "configServerMemory", 2)
+		payload.ConfigServerVolume = optionInt(options, "configServerVolume", 20)
 	}
 	if cfg.Network.VpcID != "" {
-		payload["VpcId"] = cfg.Network.VpcID
-		payload["SubnetId"] = cfg.Network.SubnetID
+		payload.VpcID = cfg.Network.VpcID
+		payload.SubnetID = cfg.Network.SubnetID
 	}
 	if cfg.Network.SecurityGroupID != "" {
-		payload["SecurityGroup"] = []string{cfg.Network.SecurityGroupID}
+		payload.SecurityGroup = []string{cfg.Network.SecurityGroupID}
 	}
 	if cfg.Spec.CPU > 0 {
-		payload["CpuCore"] = cfg.Spec.CPU
+		payload.CPUCore = cfg.Spec.CPU
 	}
-	action := "CreateDBInstanceHour"
+	var resp api.CreateMongoInstanceResponse
+	var err error
 	if state.Instance.ChargeType == model.InstanceChargeTypePrepaid {
-		action = "CreateDBInstance"
 		months := 1
 		if state.Request != nil && state.Request.PeriodMonths > 0 {
 			months = state.Request.PeriodMonths
 		}
-		payload["Period"] = months
+		payload.Period = months
+		resp, err = api.CreateMongoInstance(ctx, p.client(cfg), payload)
+	} else {
+		resp, err = api.CreateMongoInstanceHour(ctx, p.client(cfg), payload)
 	}
-	raw, err := p.client(cfg).Call(ctx, action, apiVersion, payload)
 	if err != nil {
 		return err
-	}
-	var resp struct {
-		InstanceIDs []string `json:"InstanceIds"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return fmt.Errorf("解析 MongoDB 创建结果失败: %w", err)
 	}
 	if len(resp.InstanceIDs) == 0 {
 		return fmt.Errorf("MongoDB 创建未返回实例 ID")

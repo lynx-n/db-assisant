@@ -6,9 +6,9 @@ import (
 	"net"
 	"strconv"
 	"strings"
-)
 
-const actionCreateSecurityGroupPolicies = "CreateSecurityGroupPolicies"
+	"DBAssistant/internal/instance-service/cloud/tencent/api"
+)
 
 // NormalizeCIDR 接受裸 IP 或 CIDR，返回可提交给安全组 API 的 CIDR。
 func NormalizeCIDR(raw string) string {
@@ -47,17 +47,11 @@ func EnsureSecurityGroupWhitelist(ctx context.Context, client *Client, securityG
 			continue
 		}
 		seen[cidr] = struct{}{}
-		_, err := client.Call(ctx, actionCreateSecurityGroupPolicies, "2017-03-12", map[string]any{
-			"SecurityGroupId": securityGroupID,
-			"SecurityGroupPolicySet": map[string]any{
-				"Ingress": []map[string]any{{
-					"Protocol":          "TCP",
-					"Port":              strconv.Itoa(port),
-					"CidrBlock":         cidr,
-					"Action":            "ACCEPT",
-					"PolicyDescription": description,
-				}},
-			},
+		err := api.CreateSecurityGroupPolicies(ctx, client, api.CreateSecurityGroupPoliciesRequest{
+			SecurityGroupID: securityGroupID,
+			SecurityGroupPolicySet: api.SecurityGroupPolicySet{Ingress: []api.SecurityGroupIngressPolicy{{
+				Protocol: "TCP", Port: strconv.Itoa(port), CidrBlock: cidr, Action: "ACCEPT", PolicyDescription: description,
+			}}},
 		})
 		if err == nil {
 			continue

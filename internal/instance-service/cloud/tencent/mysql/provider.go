@@ -2,8 +2,8 @@ package mysql
 
 import (
 	tencent "DBAssistant/internal/instance-service/cloud/tencent"
+	"DBAssistant/internal/instance-service/cloud/tencent/api"
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -63,16 +63,9 @@ func (p *Provider) client(cfg *provision.ResolvedConfig) *tencent.Client {
 
 // DescribeInstance 查询单个 CDB 实例并映射成统一状态。
 func (p *Provider) DescribeInstance(ctx context.Context, cfg *provision.ResolvedConfig, cloudInstanceID string) (*provision.RemoteInstance, error) {
-	raw, err := p.client(cfg).Call(ctx, actionDescribeDBInstances, cdbVersion, map[string]any{
-		"InstanceIds": []string{cloudInstanceID},
-	})
+	resp, err := api.DescribeDBInstances(ctx, p.client(cfg), api.DescribeDBInstancesRequest{InstanceIDs: []string{cloudInstanceID}})
 	if err != nil {
 		return nil, err
-	}
-
-	var resp describeDBInstancesResponse
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return nil, fmt.Errorf(msgDescribeDecodeFailed, err)
 	}
 	if len(resp.Items) == 0 {
 		return nil, &tencent.APIError{
@@ -83,16 +76,10 @@ func (p *Provider) DescribeInstance(ctx context.Context, cfg *provision.Resolved
 	}
 	item := resp.Items[0]
 	nodes := []provision.RemoteNode{{
-		Name:    item.InstanceID + "-master",
-		IP:      item.Vip,
-		Port:    item.Vport,
-		Role:    "master",
-		Status:  "running",
-		Zone:    item.Zone,
-		Version: item.EngineVersion,
-		DiskGB:  item.Volume,
+		Name: item.InstanceID + "-master", IP: item.Vip, Port: item.Vport, Role: "master",
+		Status: "running", Zone: item.Zone, Version: item.EngineVersion, DiskGB: item.Volume,
 	}}
-	for name, slave := range map[string]*slaveInfo{"first": item.SlaveInfo.First, "second": item.SlaveInfo.Second} {
+	for name, slave := range map[string]*api.SlaveInfo{"first": item.SlaveInfo.First, "second": item.SlaveInfo.Second} {
 		if slave == nil || slave.Vip == "" {
 			continue
 		}
@@ -101,32 +88,16 @@ func (p *Provider) DescribeInstance(ctx context.Context, cfg *provision.Resolved
 			port = item.Vport
 		}
 		nodes = append(nodes, provision.RemoteNode{
-			Name:    item.InstanceID + "-" + name,
-			IP:      slave.Vip,
-			Port:    port,
-			Role:    "slave",
-			Status:  "running",
-			Zone:    slave.Zone,
-			Version: item.EngineVersion,
-			DiskGB:  item.Volume,
+			Name: item.InstanceID + "-" + name, IP: slave.Vip, Port: port, Role: "slave",
+			Status: "running", Zone: slave.Zone, Version: item.EngineVersion, DiskGB: item.Volume,
 		})
 	}
 	remote := &provision.RemoteInstance{
-		CloudInstanceID: item.InstanceID,
-		InstanceName:    item.InstanceName,
-		Status:          statusText(item.Status, item.TaskStatus),
-		IP:              item.Vip,
-		Port:            item.Vport,
-		Zone:            item.Zone,
-		Region:          item.Region,
-		EngineVersion:   item.EngineVersion,
-		MemoryMB:        item.Memory,
-		VolumeGB:        item.Volume,
-		PublicIP:        publicIP(item),
-		PublicPort:      publicPort(item),
-		Ready:           item.Status == 1 && item.TaskStatus == 0,
-		Failed:          item.Status == 5,
-		Nodes:           nodes,
+		CloudInstanceID: item.InstanceID, InstanceName: item.InstanceName,
+		Status: statusText(item.Status, item.TaskStatus), IP: item.Vip, Port: item.Vport,
+		Zone: item.Zone, Region: item.Region, EngineVersion: item.EngineVersion,
+		MemoryMB: item.Memory, VolumeGB: item.Volume, PublicIP: publicIP(item), PublicPort: publicPort(item),
+		Ready: item.Status == 1 && item.TaskStatus == 0, Failed: item.Status == 5, Nodes: nodes,
 	}
 	if remote.Failed {
 		remote.Message = "实例处于隔离状态"
@@ -136,10 +107,7 @@ func (p *Provider) DescribeInstance(ctx context.Context, cfg *provision.Resolved
 
 // OpenWanService 开通实例外网访问。仅当配置显式开启 publicAccess 时使用。
 func (p *Provider) OpenWanService(ctx context.Context, cfg *provision.ResolvedConfig, cloudInstanceID string) error {
-	_, err := p.client(cfg).Call(ctx, actionOpenWanService, cdbVersion, map[string]any{
-		"InstanceId": cloudInstanceID,
-	})
-	if err != nil {
+	if err := api.OpenWanService(ctx, p.client(cfg), api.OpenWanServiceRequest{InstanceID: cloudInstanceID}); err != nil {
 		return fmt.Errorf(msgOpenWanFailed, err)
 	}
 	return nil
@@ -168,9 +136,7 @@ func (p *Provider) DeleteInstance(ctx context.Context, cfg *provision.ResolvedCo
 
 	var isolateErr error
 	for attempt := 0; attempt < 12; attempt++ {
-		_, isolateErr = client.Call(ctx, actionIsolateDBInstance, cdbVersion, map[string]any{
-			"InstanceId": cloudInstanceID,
-		})
+		_, isolateErr = api.IsolateDBInstance(ctx, client, api.InstanceIDRequest{InstanceID: cloudInstanceID})
 		if isolateErr == nil {
 			break
 		}
@@ -204,9 +170,7 @@ func (p *Provider) DeleteInstance(ctx context.Context, cfg *provision.ResolvedCo
 		}
 	}
 
-	if _, err := client.Call(ctx, actionOfflineIsolatedInstances, cdbVersion, map[string]any{
-		"InstanceIds": []string{cloudInstanceID},
-	}); err != nil {
+	if err := api.OfflineIsolatedInstances(ctx, client, api.InstanceIDsRequest{InstanceIDs: []string{cloudInstanceID}}); err != nil {
 		// 已经不存在视为成功。
 		if strings.Contains(strings.ToLower(err.Error()), "not found") {
 			return nil
@@ -246,41 +210,5 @@ func statusText(status, taskStatus int) string {
 	}
 }
 
-type describeDBInstancesResponse struct {
-	TotalCount int            `json:"TotalCount"`
-	Items      []instanceInfo `json:"Items"`
-}
-
-type instanceInfo struct {
-	InstanceID    string     `json:"InstanceId"`
-	InstanceName  string     `json:"InstanceName"`
-	Status        int        `json:"Status"`
-	TaskStatus    int        `json:"TaskStatus"`
-	Vip           string     `json:"Vip"`
-	Vport         int        `json:"Vport"`
-	Zone          string     `json:"Zone"`
-	Region        string     `json:"Region"`
-	Memory        int        `json:"Memory"`
-	Volume        int        `json:"Volume"`
-	EngineVersion string     `json:"EngineVersion"`
-	UniqVpcID     string     `json:"UniqVpcId"`
-	UniqSubnetID  string     `json:"UniqSubnetId"`
-	WanStatus     int        `json:"WanStatus"`
-	WanDomain     string     `json:"WanDomain"`
-	WanPort       int        `json:"WanPort"`
-	PayType       int        `json:"PayType"`
-	CreateTime    string     `json:"CreateTime"`
-	SlaveInfo     slaveInfos `json:"SlaveInfo"`
-}
-
-type slaveInfos struct {
-	First  *slaveInfo `json:"First"`
-	Second *slaveInfo `json:"Second"`
-}
-
-type slaveInfo struct {
-	Vip    string `json:"Vip"`
-	Vport  int    `json:"Vport"`
-	Zone   string `json:"Zone"`
-	Region string `json:"Region"`
-}
+type instanceInfo = api.CDBInstance
+type slaveInfo = api.SlaveInfo

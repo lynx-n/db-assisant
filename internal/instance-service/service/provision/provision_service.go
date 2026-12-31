@@ -358,6 +358,13 @@ func (s *provisionService) applyEngineDefaults(req *model.CreateInstanceRequest)
 	if strings.TrimSpace(req.AdminAccount) == "" {
 		req.AdminAccount = desc.DefaultAdminAccount
 	}
+	if topologyEngine, ok := eng.(engine.TopologyEngine); ok {
+		topology, err := topologyEngine.NormalizeTopology(req.Topology)
+		if err != nil {
+			return err
+		}
+		req.Topology = topology
+	}
 	return nil
 }
 

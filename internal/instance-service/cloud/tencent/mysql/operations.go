@@ -3,11 +3,11 @@ package mysql
 import (
 	tencent "DBAssistant/internal/instance-service/cloud/tencent"
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
 
+	"DBAssistant/internal/instance-service/cloud/tencent/api"
 	"DBAssistant/internal/instance-service/provision"
 )
 
@@ -18,55 +18,42 @@ func (p *Provider) ExecuteOperation(ctx context.Context, cfg *provision.Resolved
 	client := p.client(cfg)
 	switch op.Type {
 	case provision.OperationRestart:
-		return callAsync(client, ctx, actionRestartDBInstances, map[string]any{
-			"InstanceIds": []string{cloudInstanceID},
-		})
-	case provision.OperationScale:
-		memory := op.MemoryMB
-		volume := op.StorageGB
-		if memory <= 0 || volume <= 0 {
-			return nil, fmt.Errorf("变配需要内存和磁盘规格")
-		}
-		payload := map[string]any{
-			"InstanceId": cloudInstanceID,
-			"Memory":     memory,
-			"Volume":     volume,
-		}
-		if op.CPU > 0 {
-			payload["Cpu"] = op.CPU
-		}
-		return callAsync(client, ctx, actionUpgradeDBInstance, payload)
-	case provision.OperationSwitchMasterSlave:
-		dstSlave := op.DstSlave
-		if dstSlave == "" {
-			dstSlave = "first"
-		}
-		return callAsync(client, ctx, actionSwitchDBInstanceMasterSlave, map[string]any{
-			"InstanceId": cloudInstanceID,
-			"DstSlave":   dstSlave,
-		})
-	case provision.OperationResetRootPassword:
-		return resetRootPassword(client, ctx, cloudInstanceID, op.Password)
-	case provision.OperationStop:
-		return callAsync(client, ctx, actionIsolateDBInstance, map[string]any{
-			"InstanceId": cloudInstanceID,
-		})
-	case provision.OperationStart:
-		raw, err := client.Call(ctx, actionReleaseIsolatedDBInstances, cdbVersion, map[string]any{
-			"InstanceIds": []string{cloudInstanceID},
-		})
+		resp, err := api.RestartDBInstances(ctx, client, api.RestartDBInstancesRequest{InstanceIDs: []string{cloudInstanceID}})
 		if err != nil {
 			return nil, err
 		}
-		var resp struct {
-			Items []struct {
-				InstanceID string `json:"InstanceId"`
-				Code       int    `json:"Code"`
-				Message    string `json:"Message"`
-			} `json:"Items"`
+		return &provision.OperationResult{AsyncRequestID: resp.AsyncRequestID, Message: "操作已提交"}, nil
+	case provision.OperationScale:
+		if op.MemoryMB <= 0 || op.StorageGB <= 0 {
+			return nil, fmt.Errorf("变配需要内存和磁盘规格")
 		}
-		if err := json.Unmarshal(raw, &resp); err != nil {
-			return nil, fmt.Errorf("解析解隔离结果失败: %w", err)
+		resp, err := api.UpgradeDBInstance(ctx, client, api.UpgradeDBInstanceRequest{InstanceID: cloudInstanceID, Memory: op.MemoryMB, Volume: op.StorageGB, CPU: op.CPU})
+		if err != nil {
+			return nil, err
+		}
+		return &provision.OperationResult{AsyncRequestID: resp.AsyncRequestID, Message: "操作已提交"}, nil
+	case provision.OperationSwitchMasterSlave:
+		dst := op.DstSlave
+		if dst == "" {
+			dst = "first"
+		}
+		resp, err := api.SwitchDBInstanceMasterSlave(ctx, client, api.SwitchDBInstanceMasterSlaveRequest{InstanceID: cloudInstanceID, DstSlave: dst})
+		if err != nil {
+			return nil, err
+		}
+		return &provision.OperationResult{AsyncRequestID: resp.AsyncRequestID, Message: "操作已提交"}, nil
+	case provision.OperationResetRootPassword:
+		return resetRootPassword(ctx, client, cloudInstanceID, op.Password)
+	case provision.OperationStop:
+		resp, err := api.IsolateDBInstance(ctx, client, api.InstanceIDRequest{InstanceID: cloudInstanceID})
+		if err != nil {
+			return nil, err
+		}
+		return &provision.OperationResult{AsyncRequestID: resp.AsyncRequestID, Message: "实例已提交隔离"}, nil
+	case provision.OperationStart:
+		resp, err := api.ReleaseIsolatedDBInstances(ctx, client, api.ReleaseIsolatedInstancesRequest{InstanceIDs: []string{cloudInstanceID}})
+		if err != nil {
+			return nil, err
 		}
 		for _, item := range resp.Items {
 			if item.InstanceID == cloudInstanceID && item.Code != 0 {
@@ -79,32 +66,16 @@ func (p *Provider) ExecuteOperation(ctx context.Context, cfg *provision.Resolved
 		if method == "" {
 			method = "physical"
 		}
-		payload := map[string]any{
-			"InstanceId":   cloudInstanceID,
-			"BackupMethod": method,
-		}
-		if op.BackupName != "" {
-			payload["ManualBackupName"] = op.BackupName
-		}
-		raw, err := client.Call(ctx, actionCreateBackup, cdbVersion, payload)
+		resp, err := api.CreateBackup(ctx, client, api.CreateBackupRequest{InstanceID: cloudInstanceID, BackupMethod: method, ManualBackupName: op.BackupName})
 		if err != nil {
 			return nil, err
-		}
-		var resp struct {
-			BackupID int64 `json:"BackupId"`
-		}
-		if err := json.Unmarshal(raw, &resp); err != nil {
-			return nil, fmt.Errorf("解析备份结果失败: %w", err)
 		}
 		return &provision.OperationResult{BackupID: resp.BackupID, Message: "备份任务已提交"}, nil
 	case provision.OperationRename:
 		if strings.TrimSpace(op.InstanceName) == "" {
 			return nil, fmt.Errorf("实例名不能为空")
 		}
-		if _, err := client.Call(ctx, actionModifyDBInstanceName, cdbVersion, map[string]any{
-			"InstanceId":   cloudInstanceID,
-			"InstanceName": op.InstanceName,
-		}); err != nil {
+		if err := api.ModifyDBInstanceName(ctx, client, api.ModifyDBInstanceNameRequest{InstanceID: cloudInstanceID, InstanceName: op.InstanceName}); err != nil {
 			return nil, err
 		}
 		return &provision.OperationResult{Message: "实例名已修改"}, nil
@@ -113,10 +84,7 @@ func (p *Provider) ExecuteOperation(ctx context.Context, cfg *provision.Resolved
 		if groups == nil {
 			groups = []string{}
 		}
-		if _, err := client.Call(ctx, actionModifyDBInstanceSecurityGroups, cdbVersion, map[string]any{
-			"InstanceId":       cloudInstanceID,
-			"SecurityGroupIds": groups,
-		}); err != nil {
+		if err := api.ModifyDBInstanceSecurityGroups(ctx, client, api.ModifyDBInstanceSecurityGroupsRequest{InstanceID: cloudInstanceID, SecurityGroupIDs: groups}); err != nil {
 			return nil, err
 		}
 		return &provision.OperationResult{Message: "安全组已修改"}, nil
@@ -125,44 +93,22 @@ func (p *Provider) ExecuteOperation(ctx context.Context, cfg *provision.Resolved
 	}
 }
 
-func callAsync(client *tencent.Client, ctx context.Context, action string, payload map[string]any) (*provision.OperationResult, error) {
-	raw, err := client.Call(ctx, action, cdbVersion, payload)
-	if err != nil {
-		return nil, err
-	}
-	var resp struct {
-		AsyncRequestID string `json:"AsyncRequestId"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return nil, fmt.Errorf("解析异步任务失败: %w", err)
-	}
-	return &provision.OperationResult{AsyncRequestID: resp.AsyncRequestID, Message: "操作已提交"}, nil
-}
-
-func resetRootPassword(client *tencent.Client, ctx context.Context, cloudInstanceID, password string) (*provision.OperationResult, error) {
+func resetRootPassword(ctx context.Context, client *tencent.Client, cloudInstanceID, password string) (*provision.OperationResult, error) {
 	if len(password) < 8 || len(password) > 64 {
 		return nil, fmt.Errorf("root 密码长度必须为 8-64 位")
 	}
 	hosts := []string{"%", "localhost"}
 	var lastErr error
 	for _, host := range hosts {
-		raw, err := client.Call(ctx, actionModifyAccountPassword, cdbVersion, map[string]any{
-			"InstanceId":  cloudInstanceID,
-			"NewPassword": password,
-			"Accounts": []map[string]string{
-				{"User": "root", "Host": host},
-			},
+		resp, err := api.ModifyAccountPassword(ctx, client, api.ModifyAccountPasswordRequest{
+			InstanceID: cloudInstanceID, NewPassword: password,
+			Accounts: []api.Account{{User: "root", Host: host}},
 		})
 		if err == nil {
-			var resp struct {
-				AsyncRequestID string `json:"AsyncRequestId"`
-			}
-			_ = json.Unmarshal(raw, &resp)
 			return &provision.OperationResult{AsyncRequestID: resp.AsyncRequestID, Message: "root 密码修改已提交"}, nil
 		}
 		lastErr = err
-		if !strings.Contains(strings.ToLower(err.Error()), "notexist") &&
-			!strings.Contains(strings.ToLower(err.Error()), "not exist") {
+		if !strings.Contains(strings.ToLower(err.Error()), "notexist") && !strings.Contains(strings.ToLower(err.Error()), "not exist") {
 			break
 		}
 	}
@@ -175,17 +121,8 @@ func (p *Provider) WaitOperation(ctx context.Context, cfg *provision.ResolvedCon
 	}
 	deadline := time.Now().Add(30 * time.Minute)
 	for {
-		raw, err := p.client(cfg).Call(ctx, actionDescribeAsyncRequestInfo, cdbVersion, map[string]any{
-			"AsyncRequestId": asyncRequestID,
-		})
+		resp, err := api.DescribeAsyncRequestInfo(ctx, p.client(cfg), api.DescribeAsyncRequestInfoRequest{AsyncRequestID: asyncRequestID})
 		if err == nil {
-			var resp struct {
-				Status string `json:"Status"`
-				Info   string `json:"Info"`
-			}
-			if err := json.Unmarshal(raw, &resp); err != nil {
-				return fmt.Errorf("解析异步任务状态失败: %w", err)
-			}
 			switch strings.ToUpper(resp.Status) {
 			case "SUCCESS":
 				return nil

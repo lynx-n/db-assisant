@@ -305,3 +305,9 @@ func isHealthEngine(e Engine) bool        { _, ok := e.(HealthEngine); return ok
 func normalize(value string) string {
 	return strings.ToLower(strings.TrimSpace(value))
 }
+
+// TopologyEngine 是数据库类型对部署拓扑的校验/归一化能力。
+// 云 Provider 只关心售卖形态，副本集/分片节点数量等数据库约束由 Engine 负责。
+type TopologyEngine interface {
+	NormalizeTopology(topology model.Topology) (model.Topology, error)
+}

@@ -3,7 +3,6 @@ package mongodb
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"fmt"
 	"math/big"
 	"net"
@@ -11,6 +10,7 @@ import (
 	"strings"
 
 	cdb "DBAssistant/internal/instance-service/cloud/tencent"
+	"DBAssistant/internal/instance-service/cloud/tencent/api"
 	model "DBAssistant/internal/instance-service/models"
 	"DBAssistant/internal/instance-service/provision"
 	"DBAssistant/pkg/constant"
@@ -85,44 +85,26 @@ func (p *Provider) client(cfg *provision.ResolvedConfig) *cdb.Client {
 }
 
 func (p *Provider) DescribeInstance(ctx context.Context, cfg *provision.ResolvedConfig, cloudInstanceID string) (*provision.RemoteInstance, error) {
-	raw, err := p.client(cfg).Call(ctx, "DescribeDBInstances", apiVersion, map[string]any{
-		"InstanceIds": []string{cloudInstanceID},
-	})
+	resp, err := api.DescribeMongoInstances(ctx, p.client(cfg), api.DescribeMongoInstancesRequest{InstanceIDs: []string{cloudInstanceID}})
 	if err != nil {
 		return nil, err
 	}
-	var resp struct {
-		Items []instanceInfo `json:"InstanceDetails"`
-		List  []instanceInfo `json:"InstanceList"`
+	items := resp.InstanceDetails
+	if len(items) == 0 {
+		items = resp.InstanceList
 	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return nil, fmt.Errorf("解析 MongoDB 实例失败: %w", err)
-	}
-	if len(resp.Items) == 0 {
-		resp.Items = resp.List
-	}
-	if len(resp.Items) == 0 {
+	if len(items) == 0 {
 		return &provision.RemoteInstance{Status: "not_found"}, nil
 	}
-	item := resp.Items[0]
+	item := items[0]
 	ip := firstIP(item.Vip)
-	status := mapStatus(item.Status)
 	remote := &provision.RemoteInstance{
-		CloudInstanceID: item.InstanceID,
-		InstanceName:    item.InstanceName,
-		Status:          status,
-		IP:              ip,
-		Port:            item.Vport,
-		PublicIP:        item.WanDomain,
-		PublicPort:      item.WanPort,
-		Zone:            item.Zone,
-		Region:          item.Region,
-		EngineVersion:   item.MongoVersion,
-		Topology:        topologyFromItem(item),
-		MemoryMB:        item.Memory,
-		VolumeGB:        item.Volume / 1024,
-		Ready:           item.Status == 2,
-		Failed:          item.Status == -2 || item.Status == -3,
+		CloudInstanceID: item.InstanceID, InstanceName: item.InstanceName,
+		Status: mapStatus(item.Status), IP: ip, Port: item.Vport,
+		PublicIP: item.WanDomain, PublicPort: item.WanPort,
+		Zone: item.Zone, Region: item.Region, EngineVersion: item.MongoVersion,
+		Topology: topologyFromItem(item), MemoryMB: item.Memory, VolumeGB: item.Volume / 1024,
+		Ready: item.Status == 2, Failed: item.Status == -2 || item.Status == -3,
 	}
 	if remote.Ready {
 		if nodes, nodeErr := p.nodes(ctx, cfg, cloudInstanceID); nodeErr == nil {
@@ -136,37 +118,13 @@ func (p *Provider) DeleteInstance(ctx context.Context, cfg *provision.ResolvedCo
 	if cloudInstanceID == "" {
 		return nil
 	}
-	_, err := p.client(cfg).Call(ctx, "IsolateDBInstance", apiVersion, map[string]any{"InstanceId": cloudInstanceID})
-	if err != nil {
+	if err := api.IsolateMongoInstance(ctx, p.client(cfg), api.IsolateMongoInstanceRequest{InstanceID: cloudInstanceID}); err != nil {
 		return fmt.Errorf("隔离 MongoDB 实例失败: %w", err)
 	}
-	// 与 CDB 行为保持一致：隔离进入回收站，由云侧保留策略最终删除。
 	return nil
 }
 
-type instanceInfo struct {
-	InstanceID        string `json:"InstanceId"`
-	InstanceName      string `json:"InstanceName"`
-	Status            int    `json:"Status"`
-	MongoVersion      string `json:"MongoVersion"`
-	ClusterType       int    `json:"ClusterType"`
-	ReplicateSetNum   int    `json:"ReplicateSetNum"`
-	ReplicationSetNum int    `json:"ReplicationSetNum"`
-	NodeNum           int    `json:"NodeNum"`
-	MongosNum         int    `json:"MongosNum"`
-	MongosNodeNum     int    `json:"MongosNodeNum"`
-	ReplicaSets       []struct {
-		SecondaryNum int `json:"SecondaryNum"`
-	} `json:"ReplicaSets"`
-	Vip       string `json:"Vip"`
-	Vport     int    `json:"Vport"`
-	WanDomain string `json:"WanDomain"`
-	WanPort   int    `json:"WanPort"`
-	Memory    int    `json:"Memory"`
-	Volume    int    `json:"Volume"`
-	Zone      string `json:"Zone"`
-	Region    string `json:"Region"`
-}
+type instanceInfo = api.MongoInstance
 
 func firstNonZero(values ...int) int {
 	for _, value := range values {
@@ -370,37 +328,34 @@ func (p *Provider) ExecuteOperation(ctx context.Context, cfg *provision.Resolved
 		if strings.TrimSpace(req.InstanceName) == "" {
 			return nil, fmt.Errorf("实例名不能为空")
 		}
-		_, err := client.Call(ctx, "RenameInstance", apiVersion, map[string]any{
-			"InstanceId": cloudInstanceID,
-			"NewName":    req.InstanceName,
-		})
-		return &provision.OperationResult{Message: "实例名已修改"}, err
+		if err := api.RenameMongoInstance(ctx, client, api.RenameMongoInstanceRequest{InstanceID: cloudInstanceID, NewName: req.InstanceName}); err != nil {
+			return nil, err
+		}
+		return &provision.OperationResult{Message: "实例名已修改"}, nil
 	case provision.OperationResetRootPassword:
 		if req.Password == "" {
 			return nil, fmt.Errorf("新密码不能为空")
 		}
-		_, err := client.Call(ctx, "ResetDBInstancePassword", apiVersion, map[string]any{
-			"InstanceId": cloudInstanceID,
-			"UserName":   defaultUser,
-			"Password":   req.Password,
-		})
-		return &provision.OperationResult{Message: "密码已重置"}, err
+		if err := api.ResetMongoDBInstancePassword(ctx, client, api.ResetMongoPasswordRequest{InstanceID: cloudInstanceID, UserName: defaultUser, Password: req.Password}); err != nil {
+			return nil, err
+		}
+		return &provision.OperationResult{Message: "密码已重置"}, nil
 	case provision.OperationScale:
-		payload := map[string]any{"InstanceId": cloudInstanceID}
+		reqSpec := api.ModifyMongoInstanceSpecRequest{InstanceID: cloudInstanceID}
 		if req.MemoryMB > 0 {
-			payload["Memory"] = (req.MemoryMB + 1023) / 1024
+			reqSpec.Memory = (req.MemoryMB + 1023) / 1024
 		}
 		if req.StorageGB > 0 {
-			payload["Volume"] = req.StorageGB
+			reqSpec.Volume = req.StorageGB
 		}
 		if req.CPU > 0 {
-			payload["Cpu"] = req.CPU
+			reqSpec.CPU = req.CPU
 		}
-		raw, err := client.Call(ctx, "ModifyDBInstanceSpec", apiVersion, payload)
+		resp, err := api.ModifyMongoInstanceSpec(ctx, client, reqSpec)
 		if err != nil {
 			return nil, err
 		}
-		return &provision.OperationResult{AsyncRequestID: flowID(raw), Message: "变配已提交"}, nil
+		return &provision.OperationResult{AsyncRequestID: flowIDString(resp.FlowID), Message: "变配已提交"}, nil
 	case provision.OperationRestart:
 		nodeIDs, err := p.nodeIDs(ctx, cfg, cloudInstanceID)
 		if err != nil {
@@ -409,14 +364,11 @@ func (p *Provider) ExecuteOperation(ctx context.Context, cfg *provision.Resolved
 		if len(nodeIDs) == 0 {
 			return nil, fmt.Errorf("没有可重启的 MongoDB 节点")
 		}
-		raw, err := client.Call(ctx, "RestartNodes", apiVersion, map[string]any{
-			"InstanceId": cloudInstanceID,
-			"NodeIds":    nodeIDs,
-		})
+		resp, err := api.RestartMongoNodes(ctx, client, api.RestartMongoNodesRequest{InstanceID: cloudInstanceID, NodeIDs: nodeIDs})
 		if err != nil {
 			return nil, err
 		}
-		return &provision.OperationResult{AsyncRequestID: flowID(raw), Message: "重启已提交"}, nil
+		return &provision.OperationResult{AsyncRequestID: flowIDString(resp.FlowID), Message: "重启已提交"}, nil
 	default:
 		return nil, fmt.Errorf("MongoDB 不支持该操作: %s", req.Type)
 	}
@@ -427,40 +379,22 @@ func (p *Provider) WaitOperation(context.Context, *provision.ResolvedConfig, str
 	return nil
 }
 
-type nodeProperty struct {
-	Address  string `json:"Address"`
-	NodeName string `json:"NodeName"`
-	Role     string `json:"Role"`
-	Status   string `json:"Status"`
-	Zone     string `json:"Zone"`
-}
+type nodeProperty = api.MongoNodeProperty
 
 func (p *Provider) nodes(ctx context.Context, cfg *provision.ResolvedConfig, cloudInstanceID string) ([]provision.RemoteNode, error) {
-	raw, err := p.client(cfg).Call(ctx, "DescribeDBInstanceNodeProperty", apiVersion, map[string]any{"InstanceId": cloudInstanceID})
+	resp, err := api.DescribeMongoNodeProperty(ctx, p.client(cfg), api.DescribeMongoNodePropertyRequest{InstanceID: cloudInstanceID})
 	if err != nil {
 		return nil, err
 	}
-	var resp struct {
-		ReplicateSets []struct {
-			Nodes []nodeProperty `json:"Nodes"`
-		} `json:"ReplicateSets"`
-		Mongos []nodeProperty `json:"Mongos"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return nil, err
-	}
 	result := make([]provision.RemoteNode, 0)
-	appendNode := func(node nodeProperty) {
+	appendNode := func(node api.MongoNodeProperty) {
 		if node.NodeName == "" && node.Address == "" {
 			return
 		}
 		host, port := splitAddress(node.Address)
-		result = append(result, provision.RemoteNode{
-			Name: node.NodeName, IP: host, Port: port,
-			Role: node.Role, Status: node.Status, Zone: node.Zone,
-		})
+		result = append(result, provision.RemoteNode{Name: node.NodeName, IP: host, Port: port, Role: node.Role, Status: node.Status, Zone: node.Zone})
 	}
-	for _, set := range resp.ReplicateSets {
+	for _, set := range resp.ReplicaSets {
 		for _, node := range set.Nodes {
 			appendNode(node)
 		}
@@ -497,15 +431,9 @@ func splitAddress(address string) (string, int) {
 	return host, port
 }
 
-func flowID(raw json.RawMessage) string {
-	var resp struct {
-		FlowID int64 `json:"FlowId"`
-	}
-	_ = json.Unmarshal(raw, &resp)
-	if resp.FlowID == 0 {
+func flowIDString(id int64) string {
+	if id == 0 {
 		return ""
 	}
-	return fmt.Sprintf("%d", resp.FlowID)
+	return fmt.Sprintf("%d", id)
 }
-
-var _ provision.Provider = (*Provider)(nil)
