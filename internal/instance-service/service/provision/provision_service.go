@@ -146,18 +146,14 @@ func (s *provisionService) SubmitCreateTask(req *model.CreateInstanceRequest) (*
 		Instance:       draft,
 		Artifacts:      make(map[string]any),
 		Resolver:       s.resolver,
-		Provider:       provider,
 		Store:          s.store,
 		SystemAccounts: s.systemAccounts,
 	}
 
-	// 每朵云实现一个完整的 CreateStep；公共流程固定 8 步，顺序由 Runner 控制。
-	createStep := provider.CreateStep()
-	if createStep == nil {
+	workflow := provider.CreateWorkflow()
+	if len(workflow.Steps) == 0 {
 		return nil, fmt.Errorf(provision.MsgProviderCreateStep, providerName)
 	}
-	workflowProvider := provision.AdaptLegacyProvider(provider)
-	workflow := workflowProvider.CreateWorkflow()
 
 	requestJSON, _ := json.Marshal(redactRequest(req))
 	now := time.Now()
@@ -196,11 +192,11 @@ func (s *provisionService) SubmitCreateTask(req *model.CreateInstanceRequest) (*
 		return nil, fmt.Errorf(provision.MsgCreateTaskFailed, err)
 	}
 
-	go s.run(c, workflowProvider, workflow)
+	go s.run(c, provider, workflow)
 	return buildTaskView(task, stepRows), nil
 }
 
-func (s *provisionService) run(c *provision.Context, provider provision.WorkflowProvider, workflow provision.Workflow) {
+func (s *provisionService) run(c *provision.Context, provider provision.Provider, workflow provision.Workflow) {
 	defer func() {
 		if r := recover(); r != nil {
 			msg := fmt.Sprintf(provision.MsgCreateTaskPanic, r)

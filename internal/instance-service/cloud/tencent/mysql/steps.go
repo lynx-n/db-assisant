@@ -1,6 +1,7 @@
-package tencent
+package mysql
 
 import (
+	tencent "DBAssistant/internal/instance-service/cloud/tencent"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -22,7 +23,7 @@ type createStep struct {
 
 var _ provision.CreateStep = (*createStep)(nil)
 
-func (s *createStep) cloudClient(c *provision.Context) *Client {
+func (s *createStep) cloudClient(c *provision.Context) *tencent.Client {
 	provider := s.provider
 	if provider == nil {
 		provider = &Provider{}
@@ -44,7 +45,7 @@ func (s *createStep) Precheck(ctx context.Context, c *provision.Context) error {
 	if err != nil {
 		return fmt.Errorf(msgPrecheckFailed, err)
 	}
-	log.Printf("[provision] task %s tencent precheck passed: %s", c.TaskID, truncate(string(raw), 200))
+	log.Printf("[provision] task %s tencent precheck passed: %s", c.TaskID, tencent.Truncate(string(raw), 200))
 	return nil
 }
 
@@ -182,12 +183,12 @@ func (s *createStep) ensureSecurityGroupWhitelist(ctx context.Context, c *provis
 	if len(c.Config.Network.WhitelistCIDRs) == 0 {
 		return nil
 	}
-	client := NewClient(c.Config.Credential.SecretID, c.Config.Credential.SecretKey, c.Config.Credential.Region, vpcService, "vpc.tencentcloudapi.com")
+	client := tencent.NewClient(c.Config.Credential.SecretID, c.Config.Credential.SecretKey, c.Config.Credential.Region, vpcService, "vpc.tencentcloudapi.com")
 	port := c.Config.Port
 	if port <= 0 {
 		port = 3306
 	}
-	return EnsureSecurityGroupWhitelist(ctx, client, c.Config.Network.SecurityGroupID, port, c.Config.Network.WhitelistCIDRs, "DBAssistant provisioning whitelist")
+	return tencent.EnsureSecurityGroupWhitelist(ctx, client, c.Config.Network.SecurityGroupID, port, c.Config.Network.WhitelistCIDRs, "DBAssistant provisioning whitelist")
 }
 
 // openPublicAccess 用于平台不在 VPC 内、必须通过外网管理实例的场景。

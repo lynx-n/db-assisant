@@ -1,6 +1,7 @@
-package tencent
+package mysql
 
 import (
+	tencent "DBAssistant/internal/instance-service/cloud/tencent"
 	"context"
 	"net/http"
 	"testing"
@@ -9,8 +10,8 @@ import (
 )
 
 func newOperationProvider(mock *mockTransport) *Provider {
-	return &Provider{clientFactory: func(cfg *provision.ResolvedConfig) *Client {
-		client := NewClient("ak", "sk", cfg.Credential.Region, cdbService, "cdb.tencentcloudapi.com")
+	return &Provider{clientFactory: func(cfg *provision.ResolvedConfig) *tencent.Client {
+		client := tencent.NewClient("ak", "sk", cfg.Credential.Region, cdbService, "cdb.tencentcloudapi.com")
 		client.HTTP = &http.Client{Transport: mock}
 		return client
 	}}

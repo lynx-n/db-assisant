@@ -1,6 +1,7 @@
-package tencent
+package mysql
 
 import (
+	tencent "DBAssistant/internal/instance-service/cloud/tencent"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -8,18 +9,6 @@ import (
 	"time"
 
 	"DBAssistant/internal/instance-service/provision"
-)
-
-const (
-	actionRestartDBInstances             = "RestartDBInstances"
-	actionUpgradeDBInstance              = "UpgradeDBInstance"
-	actionSwitchDBInstanceMasterSlave    = "SwitchDBInstanceMasterSlave"
-	actionModifyAccountPassword          = "ModifyAccountPassword"
-	actionReleaseIsolatedDBInstances     = "ReleaseIsolatedDBInstances"
-	actionCreateBackup                   = "CreateBackup"
-	actionModifyDBInstanceName           = "ModifyDBInstanceName"
-	actionModifyDBInstanceSecurityGroups = "ModifyDBInstanceSecurityGroups"
-	actionDescribeAsyncRequestInfo       = "DescribeAsyncRequestInfo"
 )
 
 func (p *Provider) ExecuteOperation(ctx context.Context, cfg *provision.ResolvedConfig, cloudInstanceID string, op provision.OperationRequest) (*provision.OperationResult, error) {
@@ -136,7 +125,7 @@ func (p *Provider) ExecuteOperation(ctx context.Context, cfg *provision.Resolved
 	}
 }
 
-func callAsync(client *Client, ctx context.Context, action string, payload map[string]any) (*provision.OperationResult, error) {
+func callAsync(client *tencent.Client, ctx context.Context, action string, payload map[string]any) (*provision.OperationResult, error) {
 	raw, err := client.Call(ctx, action, cdbVersion, payload)
 	if err != nil {
 		return nil, err
@@ -150,7 +139,7 @@ func callAsync(client *Client, ctx context.Context, action string, payload map[s
 	return &provision.OperationResult{AsyncRequestID: resp.AsyncRequestID, Message: "操作已提交"}, nil
 }
 
-func resetRootPassword(client *Client, ctx context.Context, cloudInstanceID, password string) (*provision.OperationResult, error) {
+func resetRootPassword(client *tencent.Client, ctx context.Context, cloudInstanceID, password string) (*provision.OperationResult, error) {
 	if len(password) < 8 || len(password) > 64 {
 		return nil, fmt.Errorf("root 密码长度必须为 8-64 位")
 	}

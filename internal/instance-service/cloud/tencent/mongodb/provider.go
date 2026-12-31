@@ -77,6 +77,16 @@ func (p *Provider) Capabilities() provision.ProviderCapabilities {
 	}
 }
 
+// CreateWorkflow 把旧的 CreateStep 实现适配为声明式 Workflow，迁移期使用。
+func (p *Provider) CreateWorkflow() provision.Workflow {
+	return provision.AdaptLegacyProvider(p).CreateWorkflow()
+}
+
+// OperationWorkflow 在运维迁移阶段实现。
+func (p *Provider) OperationWorkflow(provision.OperationType) (provision.Workflow, bool) {
+	return provision.Workflow{}, false
+}
+
 func (p *Provider) CreateStep() provision.CreateStep { return &createStep{provider: p} }
 
 func (p *Provider) client(cfg *provision.ResolvedConfig) *cdb.Client {

@@ -113,7 +113,7 @@ type Context struct {
 	Remote         *RemoteInstance
 	Artifacts      map[string]any
 	Resolver       ConfigResolver
-	Provider       Provider
+	Provider       LegacyProvider
 	Store          InstanceStore
 	SystemAccounts SystemAccountProvisioner
 }
@@ -231,7 +231,7 @@ type ProviderCapabilities struct {
 	ValidateOptions OptionValidator                       `json:"-"`
 }
 
-type Provider interface {
+type LegacyProvider interface {
 	Name() string
 	DisplayName() string
 	Capabilities() ProviderCapabilities
@@ -326,7 +326,19 @@ func NewRegistry() *Registry {
 	return &Registry{providers: make(map[string][]Provider)}
 }
 
-func (r *Registry) Register(p Provider) error {
+func (r *Registry) Register(candidate any) error {
+	if candidate == nil {
+		return ErrProviderNil
+	}
+	var p Provider
+	switch value := candidate.(type) {
+	case Provider:
+		p = value
+	case LegacyProvider:
+		p = AdaptLegacyProvider(value)
+	default:
+		return ErrProviderNil
+	}
 	if p == nil || p.Name() == "" {
 		return ErrProviderNil
 	}
@@ -347,7 +359,7 @@ func (r *Registry) Register(p Provider) error {
 	return nil
 }
 
-func (r *Registry) MustRegister(p Provider) {
+func (r *Registry) MustRegister(p any) {
 	if err := r.Register(p); err != nil {
 		panic(err)
 	}

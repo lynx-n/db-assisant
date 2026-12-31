@@ -7,10 +7,10 @@ import (
 // LegacyWorkflowProvider 把旧的 CreateStep Provider 适配为声明式 Workflow Provider。
 // 该适配器只用于迁移期；云 Provider 迁移完成后可以删除。
 type LegacyWorkflowProvider struct {
-	provider Provider
+	provider LegacyProvider
 }
 
-func AdaptLegacyProvider(provider Provider) *LegacyWorkflowProvider {
+func AdaptLegacyProvider(provider LegacyProvider) *LegacyWorkflowProvider {
 	return &LegacyWorkflowProvider{provider: provider}
 }
 
@@ -62,7 +62,7 @@ func (p *LegacyWorkflowProvider) CreateWorkflow() Workflow {
 	return workflow
 }
 
-func legacyContext(state *RunState, provider Provider, step CreateStep) *Context {
+func legacyContext(state *RunState, provider LegacyProvider, step CreateStep) *Context {
 	return &Context{
 		TaskID:         state.TaskID,
 		Request:        state.Request,
@@ -83,4 +83,4 @@ func syncLegacyState(state *RunState, legacy *Context) {
 	state.Artifacts = legacy.Artifacts
 }
 
-var _ WorkflowProvider = (*LegacyWorkflowProvider)(nil)
+var _ Provider = (*LegacyWorkflowProvider)(nil)

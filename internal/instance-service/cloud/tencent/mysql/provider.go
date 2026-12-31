@@ -1,6 +1,7 @@
-package tencent
+package mysql
 
 import (
+	tencent "DBAssistant/internal/instance-service/cloud/tencent"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -14,15 +15,15 @@ import (
 // Provider 是腾讯云 CDB MySQL 适配器。所有调用都走腾讯云 HTTP API，不依赖 SDK。
 type Provider struct {
 	// clientFactory 允许测试注入 mock HTTP client；生产环境使用默认实现。
-	clientFactory func(cfg *provision.ResolvedConfig) *Client
+	clientFactory func(cfg *provision.ResolvedConfig) *tencent.Client
 }
 
 var _ provision.Provider = (*Provider)(nil)
 
 func New() *Provider { return &Provider{clientFactory: defaultClient} }
 
-func defaultClient(cfg *provision.ResolvedConfig) *Client {
-	return NewClient(
+func defaultClient(cfg *provision.ResolvedConfig) *tencent.Client {
+	return tencent.NewClient(
 		cfg.Credential.SecretID,
 		cfg.Credential.SecretKey,
 		cfg.Credential.Region,
@@ -55,11 +56,21 @@ func (p *Provider) Capabilities() provision.ProviderCapabilities {
 
 // CreateStep 返回腾讯云对公共 CreateStep 接口的实现。
 // 步骤顺序由公共 Runner 固定，Provider 不能增删或重排。
+// CreateWorkflow 把旧的 CreateStep 实现适配为声明式 Workflow，迁移期使用。
+func (p *Provider) CreateWorkflow() provision.Workflow {
+	return provision.AdaptLegacyProvider(p).CreateWorkflow()
+}
+
+// OperationWorkflow 在运维迁移阶段实现。
+func (p *Provider) OperationWorkflow(provision.OperationType) (provision.Workflow, bool) {
+	return provision.Workflow{}, false
+}
+
 func (p *Provider) CreateStep() provision.CreateStep {
 	return &createStep{provider: p}
 }
 
-func (p *Provider) client(cfg *provision.ResolvedConfig) *Client {
+func (p *Provider) client(cfg *provision.ResolvedConfig) *tencent.Client {
 	if p.clientFactory != nil {
 		return p.clientFactory(cfg)
 	}
@@ -80,7 +91,7 @@ func (p *Provider) DescribeInstance(ctx context.Context, cfg *provision.Resolved
 		return nil, fmt.Errorf(msgDescribeDecodeFailed, err)
 	}
 	if len(resp.Items) == 0 {
-		return nil, &APIError{
+		return nil, &tencent.APIError{
 			Code:          "InvalidParameter.InstanceNotFound",
 			Message:       "实例尚未出现在列表中",
 			RetryableFlag: true,
@@ -222,7 +233,7 @@ func (p *Provider) DeleteInstance(ctx context.Context, cfg *provision.ResolvedCo
 }
 
 func isRetryableDeleteError(err error) bool {
-	apiErr, ok := err.(*APIError)
+	apiErr, ok := err.(*tencent.APIError)
 	if !ok {
 		return false
 	}

@@ -1,8 +1,9 @@
 //go:build integration
 
-package tencent
+package mysql
 
 import (
+	tencent "DBAssistant/internal/instance-service/cloud/tencent"
 	"context"
 	"encoding/json"
 	"os"
@@ -34,7 +35,7 @@ func TestLiveReadOnlyProbe(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
 
-	cdbClient := NewClient(secretID, secretKey, region, cdbService, "")
+	cdbClient := tencent.NewClient(secretID, secretKey, region, cdbService, "")
 	raw, err := cdbClient.Call(ctx, "DescribeCdbZoneConfig", cdbVersion, map[string]any{})
 	if err != nil {
 		t.Fatalf("DescribeCdbZoneConfig: %v", err)
@@ -59,7 +60,7 @@ func TestLiveReadOnlyProbe(t *testing.T) {
 			c.Memory, c.Cpu, c.DeviceType, c.EngineType, c.VolumeMin, c.VolumeMax, c.VolumeStep)
 	}
 
-	vpcClient := NewClient(secretID, secretKey, region, vpcService, "")
+	vpcClient := tencent.NewClient(secretID, secretKey, region, vpcService, "")
 	rawVpc, err := vpcClient.Call(ctx, "DescribeVpcs", "2017-03-12", map[string]any{"Limit": "20"})
 	if err != nil {
 		t.Fatalf("DescribeVpcs: %v", err)
@@ -171,7 +172,7 @@ func TestLiveCreateDryRun(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
-	client := NewClient(secretID, secretKey, region, cdbService, "")
+	client := tencent.NewClient(secretID, secretKey, region, cdbService, "")
 
 	// 直接复用生产代码的 payload 构造，确保 DryRun 校验的就是真实创建参数。
 	payload, err := buildCreatePayload(&provision.Context{
@@ -261,7 +262,7 @@ func TestLiveAccountBalance(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
-	client := NewClient(secretID, secretKey, "", "billing", "billing.tencentcloudapi.com")
+	client := tencent.NewClient(secretID, secretKey, "", "billing", "billing.tencentcloudapi.com")
 	raw, err := client.Call(ctx, "DescribeAccountBalance", "2018-07-09", map[string]any{})
 	if err != nil {
 		t.Fatalf("DescribeAccountBalance: %v", err)
@@ -283,7 +284,7 @@ func TestLiveDescribeInstance(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	client := NewClient(secretID, secretKey, region, cdbService, "")
+	client := tencent.NewClient(secretID, secretKey, region, cdbService, "")
 	raw, err := client.Call(ctx, actionDescribeDBInstances, cdbVersion, map[string]any{
 		"InstanceIds": []string{instanceID},
 	})

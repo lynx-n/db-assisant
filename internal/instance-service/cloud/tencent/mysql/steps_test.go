@@ -1,6 +1,7 @@
-package tencent
+package mysql
 
 import (
+	tencent "DBAssistant/internal/instance-service/cloud/tencent"
 	"context"
 	"encoding/json"
 	"io"
@@ -54,8 +55,8 @@ func (s *fakeInstanceStore) SaveNodes(context.Context, string, []model.InstanceN
 
 func newTestStep(mock *mockTransport) *createStep {
 	provider := &Provider{
-		clientFactory: func(cfg *provision.ResolvedConfig) *Client {
-			client := NewClient("ak", "sk", cfg.Credential.Region, cdbService, "cdb.tencentcloudapi.com")
+		clientFactory: func(cfg *provision.ResolvedConfig) *tencent.Client {
+			client := tencent.NewClient("ak", "sk", cfg.Credential.Region, cdbService, "cdb.tencentcloudapi.com")
 			client.HTTP = &http.Client{Transport: mock}
 			return client
 		},
@@ -264,8 +265,8 @@ func TestNormalizeCIDR(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := NormalizeCIDR(tc.raw); got != tc.want {
-				t.Fatalf("NormalizeCIDR(%q) = %q, want %q", tc.raw, got, tc.want)
+			if got := tencent.NormalizeCIDR(tc.raw); got != tc.want {
+				t.Fatalf("tencent.NormalizeCIDR(%q) = %q, want %q", tc.raw, got, tc.want)
 			}
 		})
 	}

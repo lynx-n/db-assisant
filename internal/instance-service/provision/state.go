@@ -26,14 +26,14 @@ type RunState struct {
 	Artifacts map[string]any
 
 	Resolver       ConfigResolver
-	Provider       WorkflowProvider
+	Provider       Provider
 	Store          InstanceStore
 	SystemAccounts SystemAccountProvisioner
 }
 
-// WorkflowProvider 是多云、多数据库 Provider 的目标契约。
-// 旧的 CreateStep/InstanceOperator Provider 在迁移期保留，后续由该接口替代。
-type WorkflowProvider interface {
+// Provider 是多云、多数据库 Provider 的目标契约。
+// 旧的 CreateStep/InstanceOperator Provider 在迁移期保留为 LegacyProvider。
+type Provider interface {
 	Name() string
 	DisplayName() string
 	Capabilities() ProviderCapabilities
