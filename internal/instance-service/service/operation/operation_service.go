@@ -125,7 +125,16 @@ func (s *instanceOperationService) SubmitOperation(ctx context.Context, instance
 }
 
 func (s *instanceOperationService) ListOperations(instanceID string, page, pageSize int) ([]model.InstanceOperation, int, error) {
-	return s.repository.ListByInstance(instanceID, page, pageSize)
+	operations, total, err := s.repository.ListByInstance(instanceID, page, pageSize)
+	if err != nil {
+		return nil, 0, err
+	}
+	if s.operationSteps != nil {
+		for i := range operations {
+			operations[i].Steps, _ = s.operationSteps.GetSteps(operations[i].OperationID)
+		}
+	}
+	return operations, total, nil
 }
 
 func (s *instanceOperationService) GetOperation(operationID string) (*model.InstanceOperation, error) {

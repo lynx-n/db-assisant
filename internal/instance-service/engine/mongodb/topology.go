@@ -10,8 +10,6 @@ import (
 
 const defaultNodes = 3
 
-var _ = model.Topology{}
-
 func (e *Engine) NormalizeTopology(topology model.Topology) (model.Topology, error) {
 	mode := strings.ToUpper(strings.TrimSpace(topology.Mode))
 	if mode == "" {

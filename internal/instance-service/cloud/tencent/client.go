@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -55,7 +56,33 @@ func NewClient(secretID, secretKey, region, service, endpoint string) *Client {
 }
 
 // Call 调用一个腾讯云接口，返回 Response 内部的原始 JSON。
+// Call 调用接口；网络/限流/5xx 等可重试错误自动重试。
 func (c *Client) Call(ctx context.Context, action, version string, payload any) (json.RawMessage, error) {
+	var lastErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		raw, err := c.callOnce(ctx, action, version, payload)
+		if err == nil {
+			return raw, nil
+		}
+		lastErr = err
+		if attempt == 2 || !clientRetryable(err) {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(time.Duration(attempt+1) * 200 * time.Millisecond):
+		}
+	}
+	return nil, lastErr
+}
+
+func clientRetryable(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.Retryable()
+}
+
+func (c *Client) callOnce(ctx context.Context, action, version string, payload any) (json.RawMessage, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, fmt.Errorf(msgMarshalPayload, err)

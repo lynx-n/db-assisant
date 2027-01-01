@@ -29,6 +29,7 @@ const STATUS_LABEL: Record<string, string> = {
   RUNNING: '执行中',
   SUCCEEDED: '成功',
   FAILED: '失败',
+  SKIPPED: '已跳过',
 }
 
 const STATUS_CLASS: Record<string, string> = {
@@ -36,6 +37,7 @@ const STATUS_CLASS: Record<string, string> = {
   RUNNING: 'border-sky-500/30 bg-sky-500/10 text-sky-700',
   SUCCEEDED: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700',
   FAILED: 'border-destructive/30 bg-destructive/10 text-destructive',
+  SKIPPED: 'border-muted bg-muted text-muted-foreground',
 }
 
 export function InstanceOperationHistory({
@@ -122,6 +124,26 @@ export function InstanceOperationHistory({
                 <p className='mt-1 font-mono text-muted-foreground'>
                   BackupId: {row.backupId}
                 </p>
+              ) : null}
+              {row.steps?.length ? (
+                <div className='mt-2 space-y-1 border-l pl-2'>
+                  {row.steps.map((step) => (
+                    <div key={step.seq} className='flex items-center gap-2'>
+                      <Badge
+                        variant='outline'
+                        className={cn('font-normal', STATUS_CLASS[step.status])}
+                      >
+                        {STATUS_LABEL[step.status] ?? step.status}
+                      </Badge>
+                      <span>{step.title || step.name}</span>
+                      {step.error ? (
+                        <span className='truncate text-destructive'>
+                          {step.error}
+                        </span>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
               ) : null}
               <p className='mt-1 font-mono text-[10px] text-muted-foreground/70'>
                 {row.operationId}

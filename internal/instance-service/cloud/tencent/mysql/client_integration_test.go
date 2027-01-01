@@ -285,7 +285,7 @@ func TestLiveDescribeInstance(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	client := tencent.NewClient(secretID, secretKey, region, cdbService, "")
-	raw, err := client.Call(ctx, actionDescribeDBInstances, cdbVersion, map[string]any{
+	raw, err := client.Call(ctx, "DescribeDBInstances", cdbVersion, map[string]any{
 		"InstanceIds": []string{instanceID},
 	})
 	if err != nil {

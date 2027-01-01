@@ -383,6 +383,16 @@ export interface InstanceOperationOption {
   dangerous: boolean
 }
 
+export interface InstanceOperationStep {
+  seq: number
+  name: string
+  title: string
+  status: 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'SKIPPED'
+  error?: string
+  startedAt?: string
+  finishedAt?: string
+}
+
 export interface InstanceOperation {
   id: number
   operationId: string
@@ -399,6 +409,7 @@ export interface InstanceOperation {
   createdAt: string
   startedAt?: string
   finishedAt?: string
+  steps?: InstanceOperationStep[]
 }
 
 export interface InstanceOperationInput {
